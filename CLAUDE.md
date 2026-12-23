@@ -268,7 +268,7 @@ npm run deploy  # deploy to GitHub Pages (needs everything committed and pushed)
 ## Deployment Notes
 
 - `npm run deploy` uploads only the built app to the `gh-pages` branch. The source has to be pushed to `main` separately. v0.8.5 through v0.9.3 were deployed without that, and their source had to be recovered from the bundle
-- For a release, add an entry to the top of `src/utils/changelog.js`
+- For a release, add an entry with the version and date to the top of `src/utils/changelog.js` and match the version in `package.json`. The header label (`v0.9.4-12.23`) comes from that entry
 
 - `base` in vite.config.js is set to `/healthapp/` — change this to match your GitHub repo name
 - PWA manifest start_url and scope also reference this base path

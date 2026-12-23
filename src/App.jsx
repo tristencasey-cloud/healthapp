@@ -8,7 +8,7 @@ import Fitness from './pages/Fitness';
 import Diet from './pages/Diet';
 import Profile from './pages/Profile';
 import Changelog from './pages/Changelog';
-import { CHANGELOG } from './utils/changelog';
+import { VERSION, VERSION_LABEL } from './utils/changelog';
 import { localDateStr } from './utils/helpers';
 import './App.css';
 
@@ -24,8 +24,6 @@ function applyAccent(hex) {
 // Before the first render, so the default orange never flashes
 applyAccent(getSettings().accentColor);
 
-// The newest changelog entry is the current version
-const VERSION = CHANGELOG[0].version;
 const TAB_ORDER = ['overview', 'fitness', 'diet'];
 
 export default function App() {
@@ -112,7 +110,7 @@ export default function App() {
               localStorage.setItem('lastSeenVersion', VERSION);
             }}
           >
-            v{VERSION}
+            {VERSION_LABEL}
           </button>
         </span>
         <button

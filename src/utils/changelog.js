@@ -82,3 +82,9 @@ export const CHANGELOG = [
     changes: ['Initial release'],
   },
 ];
+
+// The newest entry is the current release. The header shows it as
+// v<version>-<month>.<day>, like v0.9.3-4.10.
+const released = new Date(CHANGELOG[0].date);
+export const VERSION = CHANGELOG[0].version;
+export const VERSION_LABEL = `v${VERSION}-${released.getMonth() + 1}.${released.getDate()}`;
