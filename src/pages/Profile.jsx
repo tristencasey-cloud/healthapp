@@ -28,26 +28,9 @@ import {
   removeProfilePhoto,
 } from '../storage';
 import { localDateStr, compressImage, formatDate } from '../utils/helpers';
-import { calculateTDEE, calculateMacros } from '../utils/tdee';
-
-const SPLITS = {
-  none: {
-    label: 'No Split',
-    days: [],
-  },
-  ppl: {
-    label: 'Push / Pull / Legs',
-    days: ['Push', 'Pull', 'Legs'],
-  },
-  upper_lower: {
-    label: 'Upper / Lower',
-    days: ['Upper', 'Lower'],
-  },
-  bro: {
-    label: 'Bro Split',
-    days: ['Chest', 'Back', 'Shoulders', 'Arms', 'Legs'],
-  },
-};
+import { calculateTDEE, calculateAutoGoals } from '../utils/tdee';
+import { parseBackup } from '../utils/backup';
+import { SPLITS } from '../utils/splits';
 
 const ACCENT_PRESETS = [
   '#F97316',
@@ -62,11 +45,20 @@ const ACCENT_PRESETS = [
   '#6366F1',
 ];
 
+// In auto mode the goals track the profile, so recalculate on every change
+function withAutoGoals(profile, goals) {
+  const auto = calculateAutoGoals(profile, goals.weightGoal);
+  return auto ? { ...goals, ...auto } : goals;
+}
+
 export default function Profile({ onClose, onAccentChange }) {
   const [profile, setProfile] = useState(getProfile());
-  const [goals, setGoals] = useState(getGoals());
+  const [goals, setGoals] = useState(() => {
+    const saved = getGoals();
+    return saved.mode === 'auto' ? withAutoGoals(getProfile(), saved) : saved;
+  });
   const [settings, setSettings] = useState(getSettings());
-  const [tdee, setTdee] = useState(null);
+  const tdee = calculateTDEE(profile);
   const [section, setSection] = useState('profile');
   const [bodyWeight, setBodyWeight] = useState('');
   const [logDate, setLogDate] = useState(localDateStr());
@@ -81,43 +73,15 @@ export default function Profile({ onClose, onAccentChange }) {
   const [lastExport, setLastExport] = useState(() => getLastExportDate());
 
   function getBackupStatus() {
-    if (!lastExport)
-      return {
-        label: 'Never backed up',
-        days: null,
-        overdue: true,
-      };
+    if (!lastExport) return { label: 'Never backed up', overdue: true };
     const days = Math.floor((Date.now() - new Date(lastExport).getTime()) / 86400000);
-    return days === 0
-      ? {
-          label: 'Backed up today',
-          days: 0,
-          overdue: false,
-        }
-      : days === 1
-        ? {
-            label: 'Backed up yesterday',
-            days: 1,
-            overdue: false,
-          }
-        : days < 30
-          ? {
-              label: `Backed up ${days} days ago`,
-              days,
-              overdue: false,
-            }
-          : days < 60
-            ? {
-                label: `Backed up ${days} days ago`,
-                days,
-                overdue: true,
-              }
-            : {
-                label: `Backed up ${Math.floor(days / 30)} months ago`,
-                days,
-                overdue: true,
-              };
+    let label = `Backed up ${days} days ago`;
+    if (days === 0) label = 'Backed up today';
+    else if (days === 1) label = 'Backed up yesterday';
+    else if (days >= 60) label = `Backed up ${Math.floor(days / 30)} months ago`;
+    return { label, overdue: days >= 30 };
   }
+
   const [showCrop, setShowCrop] = useState(false);
   const [cropSrc, setCropSrc] = useState(null);
   const [crop, setCrop] = useState({
@@ -167,6 +131,7 @@ export default function Profile({ onClose, onAccentChange }) {
         getAllWorkoutLogs(),
         getAllFoodLogs(),
         getAllFoodLibrary(),
+        getAllBodyStats(),
         getAllWaterLogs(),
         getAllTemplates(),
       ]);
@@ -196,15 +161,14 @@ export default function Profile({ onClose, onAccentChange }) {
     link.href = url;
     link.download = `healthapp-backup-${localDateStr()}.json`;
     link.click();
-    URL.revokeObjectURL(url);
+    // Safari can still be reading the blob when click() returns
+    setTimeout(() => URL.revokeObjectURL(url), 60000);
     markExported();
     setLastExport(new Date().toISOString());
   }
 
-  async function handleImportFile(file) {
-    if (file) {
-      setPendingImport(file);
-    }
+  function handleImportFile(file) {
+    if (file) setPendingImport(file);
   }
 
   async function confirmImport() {
@@ -212,43 +176,33 @@ export default function Profile({ onClose, onAccentChange }) {
     setPendingImport(null);
     setImportStatus('loading');
     try {
-      const text = await file.text();
-      const backup = JSON.parse(text);
-      if (backup.version !== 1 || !backup.indexedDB || !backup.localStorage) {
-        throw new Error('Invalid backup file');
-      }
-      const {
-        workoutLogs = [],
-        foodLogs = [],
-        foodLibrary = [],
-        bodyStats: importedBodyStats = [],
-        waterLogs = [],
-        templates = [],
-      } = backup.indexedDB;
-      await importAllData({
-        workoutLogs,
-        foodLogs,
-        foodLibrary,
-        bodyStats: importedBodyStats,
-        waterLogs,
-        templates,
-      });
-      saveProfile(backup.localStorage.profile || {});
-      saveGoals(backup.localStorage.goals || {});
-      saveSettings(backup.localStorage.settings || {});
-      if (backup.localStorage.profilePhoto) {
-        saveProfilePhoto(backup.localStorage.profilePhoto);
-        setProfilePhoto(backup.localStorage.profilePhoto);
-      } else {
-        removeProfilePhoto();
-        setProfilePhoto(null);
-      }
-      setImportStatus('idle');
-      showToast('Import successful');
+      const { data, local, missingBodyStats } = parseBackup(await file.text());
+      await importAllData(data);
+      saveProfile(local.profile || {});
+      saveGoals(local.goals || {});
+      saveSettings(local.settings || {});
+      if (local.profilePhoto) saveProfilePhoto(local.profilePhoto);
+      else removeProfilePhoto();
+      await reloadFromStorage();
+      showToast(missingBodyStats ? 'Imported (backup had no body stats)' : 'Import successful');
     } catch {
+      showToast('Import failed. Your data was not changed', 'error');
+    } finally {
       setImportStatus('idle');
-      showToast('Invalid or corrupted backup file', 'error');
     }
+  }
+
+  // Without this, the next edit would save the pre-import values back over the
+  // imported ones.
+  async function reloadFromStorage() {
+    const newSettings = getSettings();
+    setProfile(getProfile());
+    setGoals(getGoals());
+    setSettings(newSettings);
+    setHexInput(newSettings.accentColor.replace('#', ''));
+    setProfilePhoto(getProfilePhoto());
+    onAccentChange?.(newSettings.accentColor);
+    await loadBodyStats();
   }
 
   function handleAccentChange(hex) {
@@ -274,13 +228,10 @@ export default function Profile({ onClose, onAccentChange }) {
   }
 
   useEffect(() => {
+    if (goals.mode === 'auto') saveGoals(goals);
     loadBodyStats();
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only on open
   }, []);
-
-  useEffect(() => {
-    const t = calculateTDEE(profile);
-    setTdee(t);
-  }, [profile]);
 
   async function loadBodyStats() {
     const all = await getAllBodyStats();
@@ -290,34 +241,26 @@ export default function Profile({ onClose, onAccentChange }) {
   }
 
   function updateProfile(key, value) {
-    const updated = {
-      ...profile,
-      [key]: value,
-    };
+    const updated = { ...profile, [key]: value };
     setProfile(updated);
     saveProfile(updated);
+    if (goals.mode === 'auto') {
+      const nextGoals = withAutoGoals(updated, goals);
+      setGoals(nextGoals);
+      saveGoals(nextGoals);
+    }
   }
 
   function updateGoals(key, value) {
-    const updated = {
-      ...goals,
-      [key]: value,
-    };
+    let updated = { ...goals, [key]: value };
+    if (key === 'weightGoal' && goals.mode === 'auto') updated = withAutoGoals(profile, updated);
     setGoals(updated);
     saveGoals(updated);
   }
 
   function applyAutoGoals() {
     if (!tdee) return;
-    const macros = calculateMacros(tdee);
-    const updated = {
-      ...goals,
-      mode: 'auto',
-      calories: tdee,
-      protein: macros.protein,
-      carbs: macros.carbs,
-      fat: macros.fat,
-    };
+    const updated = withAutoGoals(profile, { ...goals, mode: 'auto' });
     setGoals(updated);
     saveGoals(updated);
     flashSaved();
@@ -333,38 +276,56 @@ export default function Profile({ onClose, onAccentChange }) {
   }
 
   async function logBodyWeight() {
-    if (!bodyWeight || !logDate) return;
-    const updated = {
-      ...(bodyStats.find((s) => s.date === logDate) || {
-        date: logDate,
-      }),
-      weight: parseFloat(bodyWeight),
-    };
-    await saveBodyStat(updated);
+    const weight = parseFloat(bodyWeight);
+    if (!(weight > 0) || !logDate) return;
+    const existing = bodyStats.find((s) => s.date === logDate) || { date: logDate };
+    await saveBodyStat({ ...existing, weight });
     setBodyWeight('');
     setLogDate(localDateStr());
     await loadBodyStats();
     flashSaved();
   }
 
+  // A weigh-in and a progress photo from the same day share one record, so
+  // deleting one has to leave the other in place.
+  async function deleteStatField(date, field) {
+    const stat = bodyStats.find((s) => s.date === date);
+    if (!stat) return;
+    const { [field]: _removed, ...rest } = stat;
+    if (rest.weight || rest.photo) await saveBodyStat(rest);
+    else await deleteBodyStat(date);
+    await loadBodyStats();
+  }
+
   async function handlePhotoUpload(e) {
-    const file = e.target.files?.[0];
-    if (file) {
-      try {
-        const compressed = await compressImage(file, 400, 0.6);
-        const today = localDateStr();
-        const updated = {
-          ...(bodyStats.find((s) => s.date === today) || {
-            date: today,
-          }),
-          photo: compressed,
-        };
-        await saveBodyStat(updated);
-        await loadBodyStats();
-        flashSaved();
-      } catch {}
-      e.target.value = '';
+    const input = e.target;
+    const file = input.files?.[0];
+    if (!file) return;
+    try {
+      const photo = await compressImage(file, 400, 0.6);
+      const today = localDateStr();
+      const existing = bodyStats.find((s) => s.date === today) || { date: today };
+      await saveBodyStat({ ...existing, photo });
+      await loadBodyStats();
+      flashSaved();
+    } catch {
+      showToast("Couldn't load that photo", 'error');
     }
+    input.value = '';
+  }
+
+  async function handleProfilePhotoUpload(e) {
+    const input = e.target;
+    const file = input.files?.[0];
+    if (!file) return;
+    try {
+      const photo = await compressImage(file, 400, 0.85);
+      saveProfilePhoto(photo);
+      setProfilePhoto(photo);
+    } catch {
+      showToast("Couldn't load that photo", 'error');
+    }
+    input.value = '';
   }
 
   function flashSaved() {
@@ -512,7 +473,11 @@ export default function Profile({ onClose, onAccentChange }) {
                   marginBottom: 12,
                 }}
               >
-                Goals calculated from your profile. Edit profile to recalculate.
+                {{
+                  lose: `Set to 500 cal under your ${tdee ?? ''} maintenance to lose weight.`,
+                  gain: `Set to 300 cal over your ${tdee ?? ''} maintenance to gain weight.`,
+                }[goals.weightGoal] || 'Set to your maintenance calories.'}{' '}
+                Updates when you change your profile.
               </p>
             )}
             <div className="input-group">
@@ -672,10 +637,7 @@ export default function Profile({ onClose, onAccentChange }) {
                       <span>{d.value} lbs</span>
                       <button
                         className="btn-delete-stat"
-                        onClick={async () => {
-                          await deleteBodyStat(d.date);
-                          await loadBodyStats();
-                        }}
+                        onClick={() => deleteStatField(d.date, 'weight')}
                       >
                         ×
                       </button>
@@ -708,7 +670,6 @@ export default function Profile({ onClose, onAccentChange }) {
               <input
                 type="file"
                 accept="image/*"
-                capture="environment"
                 onChange={handlePhotoUpload}
                 style={{
                   display: 'none',
@@ -739,6 +700,15 @@ export default function Profile({ onClose, onAccentChange }) {
                 <img src={photoViewer.photo} alt={`Progress ${photoViewer.date}`} />
                 <p>{formatDate(photoViewer.date)}</p>
                 {photoViewer.weight && <p>{photoViewer.weight} lbs</p>}
+                <button
+                  className="btn-danger"
+                  onClick={async () => {
+                    await deleteStatField(photoViewer.date, 'photo');
+                    setPhotoViewer(null);
+                  }}
+                >
+                  Delete Photo
+                </button>
               </div>
             </div>
           )}
@@ -817,13 +787,7 @@ export default function Profile({ onClose, onAccentChange }) {
                     style={{
                       display: 'none',
                     }}
-                    onChange={async (e) => {
-                      const file = e.target.files?.[0];
-                      if (!file) return;
-                      const compressed = await compressImage(file, 400, 0.85);
-                      saveProfilePhoto(compressed);
-                      setProfilePhoto(compressed);
-                    }}
+                    onChange={handleProfilePhotoUpload}
                   />
                 </label>
                 {profilePhoto && (

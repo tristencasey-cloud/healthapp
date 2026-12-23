@@ -6,12 +6,68 @@ import {
   getFoodLogsByDate,
   getWorkoutLog,
   getWorkoutLogsRange,
-  getBodyStatsRange,
+  getAllBodyStats,
   getWaterLog,
   getAllWorkoutLogs,
 } from '../db';
 import { getGoals, getProfile } from '../storage';
-import { localDateStr, getWeekStart, daysAgo, formatDate } from '../utils/helpers';
+import { localDateStr, getWeekStart, daysAgo, formatDate, formatDuration } from '../utils/helpers';
+import { buildExerciseMap, exerciseKey, getLiftVolume, roundWeight } from '../utils/workouts';
+
+// Consecutive training days ending today. A day tagged Rest keeps the streak
+// going, but two in a row ends it. Today only counts once something is logged,
+// so the streak doesn't read 0 every morning.
+function calculateStreak(logs) {
+  const active = new Set();
+  const rest = new Set();
+  logs.forEach((log) => {
+    if (log.lifts?.length > 0 || log.cardio?.length > 0) active.add(log.date);
+    else if (log.splitDay === 'Rest') rest.add(log.date);
+  });
+
+  const cursor = new Date();
+  const today = localDateStr(cursor);
+  if (!active.has(today) && !rest.has(today)) cursor.setDate(cursor.getDate() - 1);
+
+  let count = 0;
+  let restInARow = 0;
+  while (true) {
+    const day = localDateStr(cursor);
+    if (active.has(day)) restInARow = 0;
+    else if (rest.has(day) && restInARow === 0) restInARow = 1;
+    else return count;
+    count++;
+    cursor.setDate(cursor.getDate() - 1);
+  }
+}
+
+// Exercises where today's top weight beat the previous session
+function calculateGains(logs, todayLifts, today) {
+  const map = buildExerciseMap(logs);
+  const keys = [...new Set(todayLifts.map((lift) => exerciseKey(lift.exercise)))];
+  return keys.flatMap((key) => {
+    const entry = map[key];
+    const todayMax = entry?.byDate[today];
+    if (todayMax == null) return [];
+    const priorDate = Object.keys(entry.byDate)
+      .filter((d) => d < today)
+      .sort()
+      .pop();
+    if (!priorDate) return [];
+    const delta = roundWeight(todayMax - entry.byDate[priorDate]);
+    return delta > 0 ? [{ exercise: entry.name, delta }] : [];
+  });
+}
+
+// Weight change since the last weigh-in that was between min and max days older
+// than the latest one
+function weightChange(entries, minDays, maxDays) {
+  const latest = entries[entries.length - 1];
+  if (!latest) return null;
+  const age = (d) => Math.round((new Date(latest.date) - new Date(d.date)) / 86400000);
+  const past = entries.filter((d) => age(d) >= minDays && age(d) <= maxDays).pop();
+  return past ? Math.round((latest.value - past.value) * 10) / 10 : null;
+}
 
 export default function Overview() {
   const [goals, setGoals] = useState(getGoals());
@@ -32,12 +88,11 @@ export default function Overview() {
     setGoals(getGoals());
     const today = localDateStr();
     const weekStart = getWeekStart();
-    const thirtyAgo = daysAgo(30);
     const [foods, workout, weekLogs, stats, waterLog, allLogs] = await Promise.all([
       getFoodLogsByDate(today),
       getWorkoutLog(today),
       getWorkoutLogsRange(weekStart, today),
-      getBodyStatsRange(thirtyAgo, today),
+      getAllBodyStats(),
       getWaterLog(today),
       getAllWorkoutLogs(),
     ]);
@@ -53,94 +108,16 @@ export default function Overview() {
       .reduce((sum, log) => sum + log.durationMinutes, 0);
     setWeekMinutes(totalMinutes);
     const wData = stats
-      .filter((s) => s.weight)
+      .filter((s) => s.weight && s.date <= today)
       .map((s) => ({
         date: s.date,
         value: s.weight,
       }));
     setWeightData(wData);
-    const activeDates = new Set();
-    const restOnlyDates = new Set();
-    allLogs.forEach((log) => {
-      if (log.lifts?.length > 0 || log.cardio?.length > 0) {
-        activeDates.add(log.date);
-      } else {
-        if (log.splitDay === 'Rest') {
-          restOnlyDates.add(log.date);
-        }
-      }
-    });
-    let count = 0;
-    let consecutiveRest = 0;
-    const cursor = new Date();
-    while (true) {
-      const d = localDateStr(cursor);
-      if (activeDates.has(d)) {
-        count++;
-        consecutiveRest = 0;
-      } else if (restOnlyDates.has(d)) {
-        consecutiveRest++;
-        if (consecutiveRest >= 2) {
-          break;
-        }
-        count++;
-      } else {
-        break;
-      }
-      cursor.setDate(cursor.getDate() - 1);
-    }
-    setStreak(count);
-    const lifts = workout?.lifts || [];
-    if (lifts.length > 0) {
-      const exerciseMap = {};
-      allLogs.forEach((log) => {
-        (log.lifts || []).forEach((lift) => {
-          if (!lift.exercise) return;
-          const maxWeight = lift.setData
-            ? (() => {
-                const workingSets = lift.setData.filter((set) => !set.isWarmup);
-                const countedSets = workingSets.length > 0 ? workingSets : lift.setData;
-                return countedSets.length > 0
-                  ? Math.max(...countedSets.map((set) => set.weight))
-                  : null;
-              })()
-            : lift.weight;
-          if (maxWeight == null || isNaN(maxWeight)) return;
-          if (!exerciseMap[lift.exercise]) {
-            exerciseMap[lift.exercise] = {};
-          }
-          const cur = exerciseMap[lift.exercise][log.date];
-          if (cur === undefined || maxWeight > cur) {
-            exerciseMap[lift.exercise][log.date] = maxWeight;
-          }
-        });
-      });
-      const exerciseNames = [...new Set(lifts.map((lift) => lift.exercise))];
-      const deltas = [];
-      exerciseNames.forEach((name) => {
-        const dateMap = exerciseMap[name];
-        if (!dateMap) return;
-        const todayMax = dateMap[today];
-        if (todayMax == null) return;
-        const priorDate = Object.keys(dateMap)
-          .filter((d) => d < today)
-          .sort()
-          .pop();
-        if (!priorDate) return;
-        const delta = todayMax - dateMap[priorDate];
-        if (delta > 0) {
-          deltas.push({
-            exercise: name,
-            delta: Math.round(delta * 10) / 10,
-            todayWeight: todayMax,
-          });
-        }
-      });
-      setPrDeltas(deltas);
-    } else {
-      setPrDeltas([]);
-    }
+    setStreak(calculateStreak(allLogs));
+    setPrDeltas(calculateGains(allLogs, workout?.lifts || [], today));
   }
+
   const totalCals = todayFood.reduce((sum, f) => sum + (f.calories || 0), 0);
   const totalProtein = todayFood.reduce((sum, f) => sum + (f.protein || 0), 0);
   const totalCarbs = todayFood.reduce((sum, f) => sum + (f.carbs || 0), 0);
@@ -158,48 +135,17 @@ export default function Overview() {
   const allMacrosMet = proteinMet && carbsMet && fatMet;
   const weekGoalMet = weekWorkouts >= goals.workoutsPerWeek && goals.workoutsPerWeek > 0;
   const todayVolume = (todayWorkout?.lifts || []).reduce(
-    (sum, lift) =>
-      lift.setData
-        ? sum +
-          lift.setData.reduce((setSum, set) => setSum + (set.reps || 0) * (set.weight || 0), 0)
-        : sum + (lift.sets || 0) * (lift.reps || 0) * (lift.weight || 0),
+    (sum, lift) => sum + getLiftVolume(lift),
     0
   );
   const splitLabel = todayWorkout?.splitDay || null;
 
-  function formatDuration(minutes) {
-    return minutes
-      ? minutes >= 60
-        ? `${Math.floor(minutes / 60)}h ${minutes % 60}m`
-        : `${minutes}m`
-      : '';
-  }
   const currentWeightEntry = weightData.length > 0 ? weightData[weightData.length - 1] : null;
-  const weekCutoff = daysAgo(7);
-  const monthCutoff = daysAgo(30);
-  const weekWeightEntry = currentWeightEntry
-    ? [...weightData]
-        .reverse()
-        .find((d) => d.date <= weekCutoff && d.date !== currentWeightEntry.date)
-    : null;
-  const monthWeightEntry = currentWeightEntry
-    ? [...weightData]
-        .reverse()
-        .find((d) => d.date <= monthCutoff && d.date !== currentWeightEntry.date)
-    : null;
-  const prevWeightEntry = weightData.length >= 2 ? weightData[weightData.length - 2] : null;
-  const showLastWeightEntry = !weekWeightEntry && !monthWeightEntry && prevWeightEntry;
-  const monthWeightDelta =
-    monthWeightEntry && currentWeightEntry
-      ? Math.round((currentWeightEntry.value - monthWeightEntry.value) * 10) / 10
-      : null;
-  const weekWeightDelta =
-    weekWeightEntry && currentWeightEntry
-      ? Math.round((currentWeightEntry.value - weekWeightEntry.value) * 10) / 10
-      : null;
+  const weekWeightDelta = weightChange(weightData, 7, 14);
+  const monthWeightDelta = weightChange(weightData, 30, 60);
   const prevWeightDelta =
-    showLastWeightEntry && currentWeightEntry
-      ? Math.round((currentWeightEntry.value - prevWeightEntry.value) * 10) / 10
+    weekWeightDelta === null && monthWeightDelta === null
+      ? weightChange(weightData, 1, Infinity)
       : null;
   const startingWeight = getProfile().weight || null;
   const displayWeightValue = currentWeightEntry?.value ?? startingWeight;
@@ -208,16 +154,12 @@ export default function Overview() {
       ? Math.round((currentWeightEntry.value - startingWeight) * 10) / 10
       : null;
   const sparklineWeightData = (() => {
-    if (!startingWeight || weightData.length === 0) return weightData;
-    const d = new Date(weightData[0].date + 'T12:00:00');
+    const recent = weightData.filter((d) => d.date >= daysAgo(30));
+    // Only lead with the starting weight while the chart still shows the first weigh-in
+    if (!startingWeight || recent.length === 0 || recent.length < weightData.length) return recent;
+    const d = new Date(recent[0].date + 'T12:00:00');
     d.setDate(d.getDate() - 1);
-    return [
-      {
-        date: localDateStr(d),
-        value: startingWeight,
-      },
-      ...weightData,
-    ];
+    return [{ date: localDateStr(d), value: startingWeight }, ...recent];
   })();
 
   return (
@@ -426,7 +368,7 @@ export default function Overview() {
                       marginTop: 10,
                     }}
                   >
-                    No new PRs this session
+                    No weight increases from last session
                   </p>
                 )}
               </>

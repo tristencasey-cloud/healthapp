@@ -9,33 +9,40 @@ Personal health and fitness PWA built with React + Vite. Designed to feel like a
 - **Data**: IndexedDB via `idb` library (persistent data), localStorage (settings/profile)
 - **PWA**: `vite-plugin-pwa` handles manifest.json and service worker generation
 - **Deployment**: GitHub Pages via `gh-pages` package
-- **API**: USDA FoodData Central (personal API key stored in `Diet.jsx`) for food search — SR Legacy data only
+- **API**: USDA FoodData Central (personal API key in `src/utils/usda.js`; it ships in the bundle, so it is public) for food search — SR Legacy data only
 - **Styling**: Plain CSS with CSS variables, dark mode only, mobile-first
 
 ## Project Structure
 
 ```
 healthapp/
-├── public/
-│   ├── icon-192.png          # PWA icon (placeholder)
-│   └── icon-512.png          # PWA icon (placeholder)
+├── public/                   # PWA icons (180, 192, 512)
+├── scripts/
+│   └── check-pushed.mjs      # Stops `npm run deploy` if source isn't committed and pushed
 ├── src/
 │   ├── components/
 │   │   ├── BottomNav.jsx     # 3-tab bottom navigation
-│   │   ├── icons.jsx         # SVG icon components (SettingsIcon = gear/cog, DietIcon = fork)
-│   │   ├── ProgressBar.jsx   # Reusable progress bar with label
-│   │   └── Sparkline.jsx     # SVG sparkline chart
+│   │   ├── icons.jsx         # SVG icon components
+│   │   ├── ProgressBar.jsx   # Progress bar; clampAtGoal stops it turning red past the goal
+│   │   ├── Sparkline.jsx     # SVG sparkline chart
+│   │   └── Toast.jsx         # showToast(message, type) + ToastContainer
 │   ├── pages/
 │   │   ├── Overview.jsx      # Dashboard with daily summary
-│   │   ├── Fitness.jsx       # Workout logging (lifts + cardio)
-│   │   ├── Diet.jsx          # Food logging, search, library
-│   │   └── Profile.jsx       # Settings, goals, body stats
+│   │   ├── Fitness.jsx       # Lifts, cardio, timer, templates, progress
+│   │   ├── Diet.jsx          # Food logging, search, library, water
+│   │   ├── Profile.jsx       # Settings, goals, body stats, photos, backup
+│   │   └── Changelog.jsx     # "What's New" screen (tap the version in the header)
 │   ├── utils/
-│   │   ├── tdee.js           # Mifflin-St Jeor TDEE calculator
-│   │   └── helpers.js        # Date formatting, image compression
+│   │   ├── backup.js         # Parses backup files and repairs broken v0.9.0-0.9.3 ones
+│   │   ├── changelog.js      # Release notes; the first entry sets the app version
+│   │   ├── helpers.js        # Dates, durations, image compression
+│   │   ├── splits.js         # SPLITS constant
+│   │   ├── tdee.js           # Mifflin-St Jeor TDEE and auto goals
+│   │   ├── usda.js           # USDA search and serving sizes
+│   │   └── workouts.js       # Max weight, volume, exercise matching, muscle groups
 │   ├── db.js                 # IndexedDB setup and all CRUD operations
-│   ├── storage.js            # localStorage helpers (profile, goals, settings)
-│   ├── App.jsx               # App shell with routing and header
+│   ├── storage.js            # localStorage helpers
+│   ├── App.jsx               # App shell: tabs, header, swipe navigation
 │   ├── App.css               # All styles
 │   └── main.jsx              # React entry point
 ├── index.html
@@ -52,7 +59,8 @@ Six object stores in a database called `healthapp` (current `DB_VERSION = 3`):
 
 - **workoutLogs** (keyPath: `date` as YYYY-MM-DD)
   - `date`: string
-  - `lifts`: array of `{ exercise, sets, reps, weight }`
+  - `lifts`: array of `{ exercise, setData: [{ reps, weight, isWarmup? }] }`. Logs from before v0.8.5 use flat `{ exercise, sets, reps, weight }`, so handle both (see `utils/workouts.js`)
+  - `startedAt`, `endedAt` (ISO strings), `durationMinutes`: session timer
   - `cardio`: array of `{ type, duration, distance?, calories? }`
   - `splitDay`: string | undefined — optional tag for the workout split day (e.g. `'Push'`, `'Rest'`)
 
@@ -69,6 +77,7 @@ Six object stores in a database called `healthapp` (current `DB_VERSION = 3`):
   - `date`: string
   - `weight`: number (lbs)
   - `photo`: string (compressed base64 JPEG)
+  - Weight and photo share one record per day, so deleting one must keep the other
 
 - **waterLogs** (keyPath: `date` as YYYY-MM-DD) — added in DB_VERSION 2
   - `date`: string
@@ -76,7 +85,7 @@ Six object stores in a database called `healthapp` (current `DB_VERSION = 3`):
 
 - **workoutTemplates** (keyPath: auto-increment `id`) — added in DB_VERSION 3
   - `name`: string
-  - `exercises`: array of `{ exercise, sets, reps, weight }`
+  - `exercises`: same shape as `lifts`
   - `createdDate`: ISO string
 
 ### localStorage
@@ -84,6 +93,7 @@ Six object stores in a database called `healthapp` (current `DB_VERSION = 3`):
 - `userProfile`: `{ age, sex, heightFt, heightIn, weight, activityLevel }`
 - `userGoals`: `{ calories, protein, carbs, fat, workoutsPerWeek, waterGoal, mode, weightGoal }`
 - `appSettings`: `{ theme, split, accentColor }` — `split` is `'none' | 'ppl' | 'upper_lower' | 'bro'`; `accentColor` is a hex string (default `'#e8734a'`)
+- `profilePhoto`, `lastExportDate`, `lastSeenVersion`, `workoutTimerStart` (`{ date, startedAt }` while a workout is running)
 
 ## DB Functions (`src/db.js`)
 
@@ -94,7 +104,8 @@ Key functions beyond basic CRUD:
 - `getAllFoodLibrary()` — all saved library items
 - `getAllBodyStats()` — all body stat entries
 - `getWaterLog(date)` — get water log for a specific date (`{ date, oz }`)
-- `saveWaterLog(log)` — upsert water log for a date
+- `addWaterOz(date, oz)` — add (or subtract) in one transaction, returns the new total
+- `importAllData(data)` — replace everything in one transaction; rolls back if any row fails; `null` leaves a store alone
 - `getAllWorkoutLogs()` — all workout logs across all dates (used for Progress tab)
 - `getAllExerciseNames()` — unique exercise names from all workout logs, sorted (used for autocomplete)
 - `getAllCardioTypes()` — unique cardio type strings from all workout logs, sorted (used for autocomplete)
@@ -111,10 +122,11 @@ Three main tabs via bottom nav: Overview, Fitness, Diet. Profile/Settings access
 ## Conventions
 
 - All dates stored and compared as YYYY-MM-DD strings
-- Use `localDateStr()` from `helpers.js` for user-facing date inputs (timezone-safe). `todayStr()` uses UTC and can produce the wrong date for negative UTC offsets — prefer `localDateStr()` everywhere except where UTC is explicitly correct
+- Always use `localDateStr()` from `helpers.js` for dates. Never `toISOString().split('T')[0]`, which is UTC and rolls over at 6 or 7pm in Texas
 - Weight always in lbs (no unit toggle yet)
 - Nutrition values are per 100g from USDA API; serving size is applied as `(qty × measure.grams) / 100` multiplier
 - Progress photos compressed to max 400px and JPEG quality 0.6 before storage
+- Inputs that take decimals keep raw text in state and parse on save. Parsing on every keystroke eats the decimal point
 - No router library; tab switching via state in App.jsx
 - All DB operations are async and imported from `src/db.js`
 - All localStorage reads/writes go through `src/storage.js`
@@ -137,7 +149,7 @@ Three main tabs via bottom nav: Overview, Fitness, Diet. Profile/Settings access
 - Uses USDA FoodData Central API, **SR Legacy data type only** (Foundation returns 404 on individual endpoint)
 - Search endpoint: `GET /fdc/v1/foods/search?dataType=SR%20Legacy&...`
 - Results are re-ranked client-side: terms matching the main food name (before the first comma) are weighted 2× vs terms anywhere in the description; shorter descriptions preferred
-- 8-second timeout via `AbortController`; auto-retries once on failure before showing error
+- 8-second timeout via `AbortController`; retries once unless it was a rate limit or bad key
 - Handle `data.error.code === 'OVER_RATE_LIMIT'` from API response body (returns 200 with error object, not a non-2xx status)
 
 ### Serving Units
@@ -150,7 +162,8 @@ Three main tabs via bottom nav: Overview, Fitness, Diet. Profile/Settings access
 - Recently logged foods (last 6 unique by name, sorted by most recent date) shown as tappable chips above the search bar
 - × clear button appears in search bar when query is non-empty
 - "Log & Save" is the primary action; "Just Log" is secondary (skips library save)
-- Duplicate detection: checks `library` state before saving to library; shows "Already in library" flash if duplicate
+- The library stores the serving that was picked, with it in the name ("Egg, Whole (2 × 1 large)"). Items saved before v0.9.4 hold per-100g values
+- Duplicate detection: checks `library` state before saving to library; shows an "Already in library" toast if duplicate
 - Scroll on results list blurs the search input (keyboard dismiss on mobile)
 
 ### Food Log Inline Edit
@@ -177,7 +190,7 @@ Three tabs: **Lifts**, **Cardio**, **Progress**.
 
 ### Split Day Row
 - Shown below the tab bar when `settings.split !== 'none'`
-- The `SPLITS` constant (defined at top of both `Fitness.jsx` and `Profile.jsx`) maps split key → `{ label, days[] }`:
+- The `SPLITS` constant (`src/utils/splits.js`) maps split key → `{ label, days[] }`:
   - `none`: no split
   - `ppl`: Push / Pull / Legs
   - `upper_lower`: Upper / Lower
@@ -188,55 +201,59 @@ Three tabs: **Lifts**, **Cardio**, **Progress**.
 - Selection saved to `workoutLog.splitDay` in IndexedDB
 - When `splitDay === 'Rest'` and no lifts logged: shows `.rest-day-banner` instead of empty state
 
-### Lift Inline Edit
-- Tapping "Edit" on a logged lift opens an inline edit form with labeled fields: Sets / Reps / Weight (lbs)
-- Uses `.lift-edit-row` with `.edit-field` wrappers (label above each input)
+### Saving
+- Every edit to the day on screen goes through `updateWorkout(changes)`. It refuses to save until that date has loaded, so one day can't overwrite another
+
+### Session Timer
+- `workoutTimerStart` in localStorage holds the running session; elapsed time always comes from `startedAt`, never from counting ticks
+- The running timer shows on its own date and on today, so it stays visible past midnight
+
+### Sets
+- "Edit Sets" opens a modal (portal to `document.body`) for per-set reps/weight, warmup sets, add/remove. "Done" saves, tapping outside discards
+- Warmup sets don't count toward max weight, PRs or volume
+
+### Exercise Names
+- Compare with `exerciseKey(name)` (trimmed, lowercase). New lifts reuse the existing spelling
 
 ### Templates
-- **Load Template** button in Lifts tab opens the template panel (`.template-panel`)
-- Template panel has 3 views:
-  1. **List view** — shows saved templates; tap name to open, × to delete; "+ New Template" at bottom
-  2. **Checklist view** — shows template exercises with last-logged weights pre-filled (fetched via `getExerciseHistory`); checkboxes to select which to add; "Add Selected to Today" button
-  3. **New from scratch** — text input for template name; reuses `liftExercise/liftSets/liftReps/liftWeight` state to add exercises one at a time; "Save Template" when done
-- **Save as Template** button appears in template bar when lifts are already logged today
-- Template shape: `{ id, name, exercises: [{ exercise, sets, reps, weight }], createdDate }`
-- Last-logged weights loaded in parallel via `Promise.all` + `getExerciseHistory`; falls back to template's saved values if no history
+- Template tiles show when no lifts are logged; once lifts exist they sit behind the "Templates" button
+- Tapping one opens a checklist of exercises to add. Checks are keyed by position
+- "Save as Template" saves today's lifts
 
 ### Progress Tab
-- Loads on every tab switch (no stale-data guard) via `useEffect([section])`
-- Single `getAllWorkoutLogs()` scan; builds per-exercise date→maxWeight map client-side
-- Each exercise card shows: name, PR (all-time max weight), trend delta vs previous session (↑/↓), last logged date, sparkline
-- **Tapping a card** expands it inline to show session history (up to 10 most recent sessions, each with date + sets×reps@weight for every logged lift). State: `expandedExercise` (string | null), `expandedHistory`, `loadingExpandHistory`
-- Tapping the expanded card again collapses it
-- Filter input at top searches exercise names
+- Built from `getAllWorkoutLogs()` via `buildExerciseMap()` every time the tab opens
+- Sort by A–Z / Recent / PR, optional muscle group sections (`getMuscleGroup()`, rules checked in order)
+- Tapping a card shows up to 10 recent sessions
 
 ## Overview Page (`src/pages/Overview.jsx`)
 
 ### Streak Logic
-- Counts consecutive days (back from today) where the user logged food OR a workout (lifts/cardio)
-- **Rest days** (`splitDay === 'Rest'` with no food/workout logged) count toward the streak — but only 1 consecutive rest day is allowed. Two or more rest-only days in a row resets the streak.
-- Cursor uses `localDateStr()` (timezone-safe) not `toISOString().split('T')[0]`
+- Counts consecutive days with lifts or cardio. Food doesn't count
+- A day tagged Rest keeps the streak going, but two in a row ends it
+- If nothing is logged today yet, counting starts from yesterday
+
+### Weight Trend
+- Shows the latest weigh-in no matter how old; the chart covers the last 30 days
 
 ## Profile Page (`src/pages/Profile.jsx`)
 
 ### Goals Section
+- Auto mode follows the profile: TDEE, minus 500 for "Lose Weight" or plus 300 for "Gain Weight" (`calculateAutoGoals`)
 - All goal number inputs (calories, protein, carbs, fat, workoutsPerWeek) use `type="text" inputMode="numeric"` — iOS zero-deletion safe
 - Workout Split `<select>` below Workouts Per Week — saves to `appSettings.split` via `saveSettings()`
 - Changing the split type here controls which pill buttons appear on the Fitness page
 
-### Style Section (Customization tab)
-- 8 preset accent color swatches (circles, no labels): Orange `#e8734a`, Blue `#4a8fe8`, Purple `#9b6dff`, Green `#52b788`, Red `#e84a6f`, Teal `#38c9d4`, Gold `#f0b429`, Pink `#e879c0`
-- Tapping a swatch saves `accentColor` to `appSettings` and immediately calls `applyAccent(hex)` passed down as `onAccentChange` prop from `App.jsx`
-- `applyAccent` (defined in `App.jsx`) sets `--accent`, `--accent-soft` (12% opacity), and `--accent-glow` (25% opacity) on `:root` — every element using those variables updates instantly
-- `App.jsx` also calls `applyAccent` on mount so the saved color is applied before first render (no flash of default orange)
-- Active swatch shown with a white ring (`border-color: var(--text)` + double box-shadow)
+### Customization Tab
+- Accent color: presets (`ACCENT_PRESETS`), native color picker, hex input. `applyAccent` in `App.jsx` sets `--accent`, `--accent-soft` and `--accent-glow`, and runs before first render
+- Profile photo with crop (`react-easy-crop`)
+- Export/import: one JSON file with all six stores plus profile, goals, settings and profile photo
 
 ### Body Weight Log
 - Date picker (defaults to today via `localDateStr()`, capped at today via `max` attribute)
 - Weight input styled with `.weight-input` class — 20px bold, centered
 - `.weight-input-row .btn-primary { width: auto }` overrides the global `btn-primary` width: 100% that would otherwise collapse the input
 - Weight history: shows last 5 entries by default; "Show all (N)" / "Show less" toggle appears when there are more than 5 entries. State: `showAllWeights` (boolean).
-- Weight history items have delete buttons (calls `deleteBodyStat(date)`)
+- Weight history items have delete buttons (calls `deleteStatField(date, 'weight')`, which keeps that day's photo)
 
 ## Development
 
@@ -244,10 +261,14 @@ Three tabs: **Lifts**, **Cardio**, **Progress**.
 npm install
 npm start       # dev server at localhost:5173 (or 5174 if 5173 is in use)
 npm run build   # production build to dist/
-npm run deploy  # deploy to GitHub Pages
+npm run lint    # eslint
+npm run deploy  # deploy to GitHub Pages (needs everything committed and pushed)
 ```
 
 ## Deployment Notes
+
+- `npm run deploy` uploads only the built app to the `gh-pages` branch. The source has to be pushed to `main` separately. v0.8.5 through v0.9.3 were deployed without that, and their source had to be recovered from the bundle
+- For a release, add an entry to the top of `src/utils/changelog.js`
 
 - `base` in vite.config.js is set to `/healthapp/` — change this to match your GitHub repo name
 - PWA manifest start_url and scope also reference this base path
@@ -255,13 +276,10 @@ npm run deploy  # deploy to GitHub Pages
 
 ## Known Limitations / Future Work
 
-- No data export/import yet
 - No unit toggle (metric vs imperial)
 - Exercise autocomplete is basic substring matching
-- No swipe gestures for date navigation
+- Swiping changes tabs, not dates
 - Progress photo storage uses base64 in IndexedDB which can get heavy over time
 - USDA SR Legacy doesn't include branded/packaged foods — consider adding a branded food search toggle
 - Gram presets (100g, 150g, 200g, 1oz quick-fill buttons) not yet implemented on the serving input
-- Template exercises load "last logged" weight from most recent session's first lift only — could be smarter (e.g. best set, or let user edit weights inline in the checklist)
-- Accent color palette is hardcoded in `Profile.jsx` (`ACCENT_COLORS` array) — no custom color picker yet
 - Food log edit only supports name + macros; changing the date requires delete + re-add

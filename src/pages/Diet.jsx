@@ -6,7 +6,7 @@ import {
   getFoodLogsByDate,
   getAllFoodLibrary,
   getWaterLog,
-  saveWaterLog,
+  addWaterOz,
   getAllFoodLogs,
   addFoodLog,
   addToFoodLibrary,
@@ -17,6 +17,10 @@ import {
 import { getGoals, saveGoals } from '../storage';
 import { localDateStr, formatDateFull } from '../utils/helpers';
 
+import { searchFoods, fetchMeasures } from '../utils/usda';
+
+const isSameFood = (a, b) => a.name.trim().toLowerCase() === b.trim().toLowerCase();
+
 export default function Diet() {
   const [date, setDate] = useState(localDateStr());
   const [foods, setFoods] = useState([]);
@@ -26,6 +30,7 @@ export default function Diet() {
   const [searchResults, setSearchResults] = useState([]);
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState('');
+  const [searched, setSearched] = useState(false);
   const [recentFoods, setRecentFoods] = useState([]);
   const [manualName, setManualName] = useState('');
   const [manualCals, setManualCals] = useState('');
@@ -44,8 +49,13 @@ export default function Diet() {
   const [editingFoodId, setEditingFoodId] = useState(null);
   const [editFoodData, setEditFoodData] = useState({});
   const searchInputRef = useRef(null);
+  // Latest date / search on screen, so slow responses for an old one get ignored
+  const dateRef = useRef(date);
+  const searchIdRef = useRef(0);
 
   useEffect(() => {
+    dateRef.current = date;
+    setEditingFoodId(null);
     loadFoods(date);
     loadLibrary();
     loadRecentFoods();
@@ -54,6 +64,7 @@ export default function Diet() {
 
   async function loadFoods(d) {
     const f = await getFoodLogsByDate(d);
+    if (dateRef.current !== d) return;
     setFoods(f);
     setGoals(getGoals());
   }
@@ -65,23 +76,19 @@ export default function Diet() {
 
   async function loadWaterLog(d) {
     const log = await getWaterLog(d);
-    setWaterOz(log?.oz || 0);
+    if (dateRef.current === d) setWaterOz(log?.oz || 0);
   }
 
   async function addWater(oz) {
     if (!oz) return;
-    const newTotal = Math.max(0, waterOz + oz);
-    await saveWaterLog({
-      date,
-      oz: newTotal,
-    });
-    setWaterOz(newTotal);
+    const total = await addWaterOz(date, oz);
+    if (dateRef.current === date) setWaterOz(total);
   }
 
   function updateWaterGoal(val) {
     const updated = {
       ...goals,
-      waterGoal: parseInt(val) || 64,
+      waterGoal: parseInt(val) || 0,
     };
     setGoals(updated);
     saveGoals(updated);
@@ -91,10 +98,12 @@ export default function Diet() {
     const all = await getAllFoodLogs();
     const seen = new Set();
     const recent = all
-      .sort((a, b) => b.date.localeCompare(a.date))
+      .sort((a, b) => b.date.localeCompare(a.date) || b.id - a.id)
       .filter((f) => {
         const key = f.name.toLowerCase();
-        return seen.has(key) ? false : (seen.add(key), true);
+        if (seen.has(key)) return false;
+        seen.add(key);
+        return true;
       })
       .slice(0, 6);
     setRecentFoods(recent);
@@ -109,236 +118,149 @@ export default function Diet() {
     }
   }
 
-  async function fetchFoodResults(query) {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 8000);
-    try {
-      const res = await fetch(
-        `https://api.nal.usda.gov/fdc/v1/foods/search?query=${encodeURIComponent(query)}&api_key=37iD5Faem85sXu7jxJsKNj0xnzRbw1ZSelpkkJAd&dataType=SR%20Legacy&pageSize=25&sortBy=score&sortOrder=desc`,
-        {
-          signal: controller.signal,
-        }
-      );
-      clearTimeout(timeout);
-      const data = await res.json();
-      if (!res.ok || data.error) {
-        const isRateLimit =
-          data.error?.code === 'OVER_RATE_LIMIT' || res.status === 429 || res.status === 403;
-        throw Object.assign(new Error(data.error?.message || `HTTP ${res.status}`), {
-          isRateLimit,
-        });
-      }
-      const titleCase = (s) => s.toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
-      const scoreMatch = (desc, q) => {
-        const d = desc.toLowerCase();
-        const terms = q.toLowerCase().split(/\s+/).filter(Boolean);
-        const main = d.split(',')[0];
-        const inMain = terms.filter((t) => main.includes(t)).length;
-        const inFull = terms.filter((t) => d.includes(t)).length;
-        return (inMain * 2 + inFull) * 100 - desc.length;
-      };
-      return (data.foods || [])
-        .filter((f) => f.description && f.foodNutrients)
-        .map((f) => {
-          const get = (id) => {
-            const n = f.foodNutrients.find((n2) => n2.nutrientId === id);
-            return n ? Math.round(n.value || 0) : 0;
-          };
-          return {
-            fdcId: f.fdcId,
-            name: titleCase(f.description),
-            brand: '',
-            calories: get(1008),
-            protein: get(1003),
-            carbs: get(1005),
-            fat: get(1004),
-            measures: [
-              {
-                label: 'g',
-                grams: 1,
-              },
-            ],
-            _score: scoreMatch(f.description, query),
-          };
-        })
-        .filter((r) => r.calories > 0)
-        .sort((a, b) => b._score - a._score)
-        .map(({ _score, ...r }) => r);
-    } finally {
-      clearTimeout(timeout);
-    }
-  }
-
   async function searchFood() {
-    if (searchQuery.trim()) {
-      setSearching(true);
-      setSearchResults([]);
-      setSearchError('');
-      try {
-        const results = await fetchFoodResults(searchQuery);
-        setSearchResults(results);
-      } catch (err) {
-        try {
-          const results = await fetchFoodResults(searchQuery);
-          setSearchResults(results);
-        } catch (err2) {
-          if (err2.isRateLimit || err.isRateLimit) {
-            setSearchError('Search limit reached — wait a minute and try again.');
-          } else {
-            setSearchError('Search failed. Check your connection and try again.');
-          }
-        }
-      }
-      setSearching(false);
+    const query = searchQuery.trim();
+    if (!query) return;
+    const id = ++searchIdRef.current;
+    setSearching(true);
+    setSelectedFood(null);
+    setSearchResults([]);
+    setSearchError('');
+    try {
+      const results = await searchFoods(query);
+      if (id !== searchIdRef.current) return;
+      setSearchResults(results);
+      setSearched(true);
+    } catch (err) {
+      if (id !== searchIdRef.current) return;
+      if (err.isRateLimit) setSearchError('Search limit reached. Wait a bit and try again.');
+      else if (err.isBadKey) setSearchError('USDA rejected the API key.');
+      else setSearchError('Search failed. Check your connection and try again.');
     }
+    setSearching(false);
   }
 
-  function clearSearch() {
+  function resetSearch() {
+    searchIdRef.current++;
+    setSearching(false);
+    setSearched(false);
     setSearchQuery('');
     setSearchResults([]);
     setSearchError('');
+  }
+
+  function clearSearch() {
+    resetSearch();
     searchInputRef.current?.focus();
   }
 
-  async function fetchMeasures(fdcId) {
-    try {
-      const data = await (
-        await fetch(
-          `https://api.nal.usda.gov/fdc/v1/food/${fdcId}?api_key=37iD5Faem85sXu7jxJsKNj0xnzRbw1ZSelpkkJAd`
-        )
-      ).json();
-      const measures = [];
-      (data.foodPortions || []).forEach((p) => {
-        if (p.gramWeight && p.modifier) {
-          measures.push({
-            label: `${p.amount} ${p.modifier}`,
-            grams: p.gramWeight,
-          });
-        }
-      });
-      measures.push({
-        label: 'g',
-        grams: 1,
-      });
-      return measures;
-    } catch {
-      return [
-        {
-          label: 'g',
-          grams: 1,
-        },
-      ];
-    }
-  }
-
   async function selectSearchResult(food) {
-    setSelectedFood({
-      ...food,
-      measures: [
-        {
-          label: 'g',
-          grams: 1,
-        },
-      ],
-    });
+    setSelectedFood(food);
     setServingQty('1');
     setServingUnitIdx(0);
     setLoadingMeasures(true);
     const measures = await fetchMeasures(food.fdcId);
-    setSelectedFood((f) => ({
-      ...f,
-      measures,
-    }));
+    // Skip if this food was closed or swapped for another one while loading
+    setSelectedFood((cur) => (cur?.fdcId === food.fdcId ? { ...cur, measures } : cur));
     setLoadingMeasures(false);
+    // With no household servings the unit is grams, and 1g is never what you want
+    if (measures.length === 1) setServingQty((qty) => (qty === '1' ? '100' : qty));
   }
 
-  async function logSelectedFood() {
-    if (!selectedFood) return;
-    const measure = selectedFood.measures[parseInt(servingUnitIdx)] || {
-      grams: 1,
-    };
-    const mult = ((parseFloat(servingQty) || 1) * measure.grams) / 100;
-    const entry = {
-      date,
-      name: selectedFood.name,
+  // Nutrition for the serving picked in the form (USDA values are per 100g)
+  function getServing() {
+    const measure = selectedFood.measures[parseInt(servingUnitIdx)] || { label: 'g', grams: 1 };
+    const qty = parseFloat(servingQty) || 1;
+    const mult = (qty * measure.grams) / 100;
+    return {
+      label:
+        measure.label === 'g' ? `${qty}g` : qty === 1 ? measure.label : `${qty} × ${measure.label}`,
       calories: Math.round(selectedFood.calories * mult),
       protein: Math.round(selectedFood.protein * mult),
       carbs: Math.round(selectedFood.carbs * mult),
       fat: Math.round(selectedFood.fat * mult),
-      source: 'api',
     };
-    await addFoodLog(entry);
+  }
+
+  async function logFood(entry) {
+    await addFoodLog({ date, ...entry });
     await loadFoods(date);
     await loadRecentFoods();
-    setSelectedFood(null);
-    setSearchQuery('');
-    setSearchResults([]);
     setView('log');
   }
 
+  async function logSelectedFood() {
+    if (!selectedFood) return;
+    const { label: _label, ...macros } = getServing();
+    await logFood({ name: selectedFood.name, ...macros, source: 'api' });
+    setSelectedFood(null);
+    resetSearch();
+  }
+
+  // Library items log with one tap, so save the serving that was picked and put
+  // it in the name.
   async function logAndSaveSelected() {
     if (!selectedFood) return;
-    if (!library.some((i) => i.name.toLowerCase() === selectedFood.name.toLowerCase())) {
-      await addToFoodLibrary({
-        name: selectedFood.name,
-        calories: selectedFood.calories,
-        protein: selectedFood.protein,
-        carbs: selectedFood.carbs,
-        fat: selectedFood.fat,
-      });
+    const { label, ...macros } = getServing();
+    const name = `${selectedFood.name} (${label})`;
+    if (!library.some((item) => isSameFood(item, name))) {
+      await addToFoodLibrary({ name, ...macros });
       await loadLibrary();
     }
     await logSelectedFood();
   }
 
-  async function logManualFood() {
-    if (!manualName) return;
-    const mult = parseFloat(manualServings) || 1;
-    const entry = {
-      date,
-      name: manualName,
-      calories: Math.round((parseFloat(manualCals) || 0) * mult),
-      protein: Math.round((parseFloat(manualProtein) || 0) * mult),
-      carbs: Math.round((parseFloat(manualCarbs) || 0) * mult),
-      fat: Math.round((parseFloat(manualFat) || 0) * mult),
-      source: 'manual',
-    };
-    await addFoodLog(entry);
-    await loadFoods(date);
-    await loadRecentFoods();
-    resetManualForm();
-    setView('log');
-  }
-
-  async function saveManualToLibrary() {
-    if (!manualName) return;
-    if (library.some((i) => i.name.toLowerCase() === manualName.toLowerCase())) {
-      showToast('Already in library', 'info');
-      return;
+  // Per-serving values from the manual form, or null if there's no name
+  function readManualFood() {
+    const name = manualName.trim();
+    if (!name) {
+      showToast('Enter a food name', 'error');
+      return null;
     }
-    await addToFoodLibrary({
-      name: manualName,
+    return {
+      name,
       calories: parseFloat(manualCals) || 0,
       protein: parseFloat(manualProtein) || 0,
       carbs: parseFloat(manualCarbs) || 0,
       fat: parseFloat(manualFat) || 0,
+    };
+  }
+
+  async function logManualFood() {
+    const food = readManualFood();
+    if (!food) return;
+    const servings = parseFloat(manualServings) || 1;
+    const unit = manualUnit.trim();
+    await logFood({
+      name: unit ? `${food.name} (${servings} ${unit})` : food.name,
+      calories: Math.round(food.calories * servings),
+      protein: Math.round(food.protein * servings),
+      carbs: Math.round(food.carbs * servings),
+      fat: Math.round(food.fat * servings),
+      source: 'manual',
     });
+    resetManualForm();
+  }
+
+  // Returns true if it was added, false if it was already there
+  async function addManualToLibrary(food) {
+    if (library.some((item) => isSameFood(item, food.name))) return false;
+    await addToFoodLibrary(food);
     await loadLibrary();
-    showToast('Saved to library');
+    return true;
+  }
+
+  async function saveManualToLibrary() {
+    const food = readManualFood();
+    if (!food) return;
+    if (await addManualToLibrary(food)) showToast('Saved to library');
+    else showToast('Already in library', 'info');
   }
 
   async function logAndSaveManual() {
-    if (!manualName) return;
-    if (!library.some((i) => i.name.toLowerCase() === manualName.toLowerCase())) {
-      await addToFoodLibrary({
-        name: manualName,
-        calories: parseFloat(manualCals) || 0,
-        protein: parseFloat(manualProtein) || 0,
-        carbs: parseFloat(manualCarbs) || 0,
-        fat: parseFloat(manualFat) || 0,
-      });
-      await loadLibrary();
-    }
+    const food = readManualFood();
+    if (!food) return;
+    await addManualToLibrary(food);
     await logManualFood();
   }
 
@@ -352,36 +274,12 @@ export default function Diet() {
     setManualUnit('');
   }
 
-  async function logFromLibrary(item) {
-    const entry = {
-      date,
-      name: item.name,
-      calories: item.calories,
-      protein: item.protein,
-      carbs: item.carbs,
-      fat: item.fat,
-      source: 'library',
-    };
-    await addFoodLog(entry);
-    await loadFoods(date);
-    await loadRecentFoods();
-    setView('log');
+  function logFromLibrary({ name, calories, protein, carbs, fat }) {
+    return logFood({ name, calories, protein, carbs, fat, source: 'library' });
   }
 
-  async function logRecentFood(food) {
-    const entry = {
-      date,
-      name: food.name,
-      calories: food.calories,
-      protein: food.protein,
-      carbs: food.carbs,
-      fat: food.fat,
-      source: food.source,
-    };
-    await addFoodLog(entry);
-    await loadFoods(date);
-    await loadRecentFoods();
-    setView('log');
+  function logRecentFood({ name, calories, protein, carbs, fat, source }) {
+    return logFood({ name, calories, protein, carbs, fat, source });
   }
 
   async function removeFromLibrary(id) {
@@ -392,6 +290,7 @@ export default function Diet() {
   async function removeFood(id) {
     await deleteFoodLog(id);
     await loadFoods(date);
+    await loadRecentFoods();
     if (editingFoodId === id) {
       setEditingFoodId(null);
     }
@@ -424,6 +323,7 @@ export default function Diet() {
     };
     await updateFoodLog(updated);
     await loadFoods(date);
+    await loadRecentFoods();
     setEditingFoodId(null);
     setEditFoodData({});
   }
@@ -666,7 +566,10 @@ export default function Diet() {
               type="text"
               placeholder="Search foods..."
               value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                setSearched(false);
+              }}
               onKeyDown={(e) => e.key === 'Enter' && searchFood()}
             />
             {searchQuery && (
@@ -690,7 +593,7 @@ export default function Diet() {
           )}
           {searching && (
             <div className="log-list">
-              {[...Array(5)].map((empty, i) => (
+              {Array.from({ length: 5 }, (_, i) => (
                 <div key={i} className="skeleton-item" />
               ))}
             </div>
@@ -698,8 +601,7 @@ export default function Diet() {
           {selectedFood ? (
             <div className="form-card">
               <h3>{selectedFood.name}</h3>
-              {selectedFood.brand && <p className="text-muted">{selectedFood.brand}</p>}
-              <p className="text-muted">{selectedFood.servingUnit}</p>
+              <p className="text-muted">Per 100g</p>
               <div className="macro-row">
                 <span>{selectedFood.calories} cal</span>
                 <span
@@ -751,10 +653,7 @@ export default function Diet() {
                   </select>
                 </div>
                 {(() => {
-                  const measure = selectedFood.measures[parseInt(servingUnitIdx)] || {
-                    grams: 1,
-                  };
-                  const mult = ((parseFloat(servingQty) || 1) * measure.grams) / 100;
+                  const serving = getServing();
                   return (
                     <p
                       className="text-muted"
@@ -763,10 +662,10 @@ export default function Diet() {
                         marginTop: 6,
                       }}
                     >
-                      → {Math.round(selectedFood.calories * mult)} cal · P:
-                      {Math.round(selectedFood.protein * mult)}g · C:
-                      {Math.round(selectedFood.carbs * mult)}g · F:
-                      {Math.round(selectedFood.fat * mult)}g
+                      → {serving.calories} cal · P:
+                      {serving.protein}g · C:
+                      {serving.carbs}g · F:
+                      {serving.fat}g
                     </p>
                   );
                 })()}
@@ -793,9 +692,7 @@ export default function Diet() {
               {searchResults.map((r, i) => (
                 <div key={i} className="log-item clickable" onClick={() => selectSearchResult(r)}>
                   <div className="log-item-content">
-                    <span className="log-exercise">
-                      {r.name} {r.brand && <span className="text-muted">({r.brand})</span>}
-                    </span>
+                    <span className="log-exercise">{r.name}</span>
                     <span className="log-details">
                       {r.calories} cal/100g · P:{r.protein}g C:{r.carbs}g F:{r.fat}g
                     </span>
@@ -806,7 +703,7 @@ export default function Diet() {
           ) : (
             !searching &&
             !searchError &&
-            searchQuery && (
+            searched && (
               <div className="empty-state">
                 <span>No results found</span>
                 <span className="empty-state-hint">Try a different search term</span>

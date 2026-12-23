@@ -8,6 +8,8 @@ import Fitness from './pages/Fitness';
 import Diet from './pages/Diet';
 import Profile from './pages/Profile';
 import Changelog from './pages/Changelog';
+import { CHANGELOG } from './utils/changelog';
+import { localDateStr } from './utils/helpers';
 import './App.css';
 
 function applyAccent(hex) {
@@ -19,6 +21,13 @@ function applyAccent(hex) {
   document.documentElement.style.setProperty('--accent-glow', `rgba(${r},${g},${b},0.25)`);
 }
 
+// Before the first render, so the default orange never flashes
+applyAccent(getSettings().accentColor);
+
+// The newest changelog entry is the current version
+const VERSION = CHANGELOG[0].version;
+const TAB_ORDER = ['overview', 'fitness', 'diet'];
+
 export default function App() {
   const [tab, setTab] = useState('overview');
   const [showProfile, setShowProfile] = useState(false);
@@ -26,43 +35,57 @@ export default function App() {
   const [slideDir, setSlideDir] = useState(null);
   const [showChangelog, setShowChangelog] = useState(false);
   const [hasNewVersion, setHasNewVersion] = useState(
-    () => localStorage.getItem('lastSeenVersion') !== '0.9.3'
+    () => localStorage.getItem('lastSeenVersion') !== VERSION
   );
   const [headerPhoto, setHeaderPhoto] = useState(() => getProfilePhoto());
   const touchStartX = useRef(null);
   const touchStartY = useRef(null);
-  const TAB_ORDER = ['overview', 'fitness', 'diet'];
+  const openedOn = useRef(localDateStr());
+
+  // iOS keeps the app in memory for days. If it comes back on a new day, reload
+  // the page so "Today" really is today.
+  useEffect(() => {
+    function handleVisible() {
+      const today = localDateStr();
+      if (document.hidden || today === openedOn.current) return;
+      openedOn.current = today;
+      setPageKey((k) => k + 1);
+    }
+    document.addEventListener('visibilitychange', handleVisible);
+    return () => document.removeEventListener('visibilitychange', handleVisible);
+  }, []);
 
   function handleTouchStart(e) {
-    touchStartX.current = e.touches[0].clientX;
-    touchStartY.current = e.touches[0].clientY;
+    // Popups render in a portal but their touches still bubble here through React.
+    // Inputs and the recent foods row need horizontal drags for themselves.
+    const ignore =
+      showProfile ||
+      showChangelog ||
+      e.touches.length > 1 ||
+      !e.currentTarget.contains(e.target) ||
+      e.target.closest('input, textarea, select, .recent-foods');
+    touchStartX.current = ignore ? null : e.touches[0].clientX;
+    touchStartY.current = ignore ? null : e.touches[0].clientY;
   }
 
   function handleTouchEnd(e) {
-    if (touchStartX.current === null || showProfile) return;
+    if (touchStartX.current === null) return;
     const dx = e.changedTouches[0].clientX - touchStartX.current;
     const dy = e.changedTouches[0].clientY - touchStartY.current;
     touchStartX.current = null;
     touchStartY.current = null;
     if (Math.abs(dx) < 50 || Math.abs(dx) < Math.abs(dy)) return;
-    const idx = TAB_ORDER.indexOf(tab);
-    if (dx < 0 && idx < TAB_ORDER.length - 1) {
-      setSlideDir('left');
-      setTab(TAB_ORDER[idx + 1]);
-    } else {
-      if (dx > 0 && idx > 0) {
-        setSlideDir('right');
-        setTab(TAB_ORDER[idx - 1]);
-      }
-    }
+    const next = TAB_ORDER[TAB_ORDER.indexOf(tab) + (dx < 0 ? 1 : -1)];
+    if (!next) return;
+    setSlideDir(dx < 0 ? 'left' : 'right');
+    setTab(next);
   }
 
-  useEffect(() => {
-    const s = getSettings();
-    if (s.accentColor) {
-      applyAccent(s.accentColor);
-    }
-  }, []);
+  function closeProfile() {
+    setShowProfile(false);
+    setPageKey((k) => k + 1);
+    setHeaderPhoto(getProfilePhoto());
+  }
 
   function renderPage() {
     switch (tab) {
@@ -74,6 +97,7 @@ export default function App() {
         return <Overview />;
     }
   }
+
   return (
     <div className="app">
       <header className="app-header">
@@ -82,21 +106,20 @@ export default function App() {
           <button
             className={`app-version${hasNewVersion ? ' app-version-new' : ''}`}
             onClick={() => {
+              if (showProfile) closeProfile();
               setShowChangelog(true);
               setHasNewVersion(false);
-              localStorage.setItem('lastSeenVersion', '0.9.3');
+              localStorage.setItem('lastSeenVersion', VERSION);
             }}
           >
-            v{'0.9.3'}-{'4.10'}
+            v{VERSION}
           </button>
         </span>
         <button
           className="settings-btn"
           onClick={() => {
-            if (showProfile) {
-              setPageKey((k) => k + 1);
-            }
-            setShowProfile(!showProfile);
+            if (showProfile) closeProfile();
+            else setShowProfile(true);
           }}
           title="Settings"
         >
@@ -113,14 +136,7 @@ export default function App() {
           className={`page-transition${slideDir ? ` from-${slideDir}` : ''}`}
         >
           {showProfile ? (
-            <Profile
-              onClose={() => {
-                setShowProfile(false);
-                setPageKey((k) => k + 1);
-                setHeaderPhoto(getProfilePhoto());
-              }}
-              onAccentChange={applyAccent}
-            />
+            <Profile onClose={closeProfile} onAccentChange={applyAccent} />
           ) : showChangelog ? (
             <Changelog onClose={() => setShowChangelog(false)} />
           ) : (
@@ -133,6 +149,7 @@ export default function App() {
           active={tab}
           onChange={(next) => {
             setSlideDir(null);
+            setShowChangelog(false);
             setTab(next);
           }}
         />

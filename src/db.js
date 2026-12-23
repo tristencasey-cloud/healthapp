@@ -1,4 +1,5 @@
 import { openDB } from 'idb';
+import { exerciseKey } from './utils/workouts';
 
 const DB_NAME = 'healthapp';
 
@@ -49,6 +50,8 @@ function getDB() {
   return dbPromise;
 }
 
+// ─── Workout Logs ───
+
 export async function getWorkoutLog(date) {
   return (await getDB()).get('workoutLogs', date);
 }
@@ -84,33 +87,29 @@ export async function getAllCardioTypes() {
 
 export async function getAllExerciseNames() {
   const allLogs = await (await getDB()).getAll('workoutLogs');
-  const names = new Set();
+  const names = new Map();
   allLogs.forEach((log) => {
-    if (log.lifts) {
-      log.lifts.forEach((lift) => names.add(lift.exercise));
-    }
+    (log.lifts || []).forEach((lift) => {
+      const key = exerciseKey(lift.exercise);
+      if (key && !names.has(key)) names.set(key, lift.exercise.trim());
+    });
   });
-  return Array.from(names).sort();
+  return Array.from(names.values()).sort();
 }
 
 export async function getExerciseHistory(exerciseName) {
   const allLogs = await (await getDB()).getAll('workoutLogs');
-  const history = [];
-  allLogs.forEach((log) => {
-    if (log.lifts) {
-      const matching = log.lifts.filter(
-        (lift) => lift.exercise.toLowerCase() === exerciseName.toLowerCase()
-      );
-      if (matching.length > 0) {
-        history.push({
-          date: log.date,
-          lifts: matching,
-        });
-      }
-    }
-  });
-  return history.sort((a, b) => b.date.localeCompare(a.date));
+  const target = exerciseKey(exerciseName);
+  return allLogs
+    .map((log) => ({
+      date: log.date,
+      lifts: (log.lifts || []).filter((lift) => exerciseKey(lift.exercise) === target),
+    }))
+    .filter((session) => session.lifts.length > 0)
+    .sort((a, b) => b.date.localeCompare(a.date));
 }
+
+// ─── Workout Templates ───
 
 export async function getAllTemplates() {
   return (await getDB()).getAll('workoutTemplates');
@@ -119,9 +118,8 @@ export async function getAllTemplates() {
 export async function saveTemplate(template) {
   const db = await getDB();
   if (template.id != null) return db.put('workoutTemplates', template);
-  const { id: _id, ...rest } = template;
   return db.add('workoutTemplates', {
-    ...rest,
+    ...template,
     createdDate: new Date().toISOString(),
   });
 }
@@ -129,6 +127,8 @@ export async function saveTemplate(template) {
 export async function deleteTemplate(id) {
   return (await getDB()).delete('workoutTemplates', id);
 }
+
+// ─── Food Logs ───
 
 export async function getFoodLogsByDate(date) {
   return (await getDB()).getAllFromIndex('foodLogs', 'byDate', date);
@@ -150,6 +150,8 @@ export async function getAllFoodLogs() {
   return (await getDB()).getAll('foodLogs');
 }
 
+// ─── Food Library ───
+
 export async function getAllFoodLibrary() {
   return (await getDB()).getAll('foodLibrary');
 }
@@ -164,6 +166,8 @@ export async function addToFoodLibrary(food) {
 export async function deleteFoodLibraryItem(id) {
   return (await getDB()).delete('foodLibrary', id);
 }
+
+// ─── Body Stats ───
 
 export async function saveBodyStat(stat) {
   return (await getDB()).put('bodyStats', stat);
@@ -183,6 +187,8 @@ export async function deleteBodyStat(date) {
   return (await getDB()).delete('bodyStats', date);
 }
 
+// ─── Water Logs ───
+
 export async function getWaterLog(date) {
   return (await getDB()).get('waterLogs', date);
 }
@@ -191,38 +197,49 @@ export async function saveWaterLog(log) {
   return (await getDB()).put('waterLogs', log);
 }
 
+// Read and write in one transaction so quick back-to-back taps all count
+export async function addWaterOz(date, oz) {
+  const tx = (await getDB()).transaction('waterLogs', 'readwrite');
+  const current = (await tx.store.get(date))?.oz || 0;
+  const total = Math.max(0, current + oz);
+  await tx.store.put({ date, oz: total });
+  await tx.done;
+  return total;
+}
+
 export async function getAllWaterLogs() {
   return (await getDB()).getAll('waterLogs');
 }
 
-export async function importAllData({
-  workoutLogs,
-  foodLogs,
-  foodLibrary,
-  bodyStats,
-  waterLogs,
-  templates,
-}) {
-  const tx = (await getDB()).transaction(
-    ['workoutLogs', 'foodLogs', 'foodLibrary', 'bodyStats', 'waterLogs', 'workoutTemplates'],
+// ─── Backup ───
+
+// Replaces everything in one transaction. If any row is bad the whole thing is
+// rolled back, so a broken file can't leave you with an empty database.
+// Pass null for a store to leave it as it is.
+export async function importAllData({ templates, ...stores }) {
+  const db = await getDB();
+  const entries = Object.entries({ ...stores, workoutTemplates: templates }).filter(
+    ([, rows]) => rows !== null
+  );
+  const tx = db.transaction(
+    entries.map(([name]) => name),
     'readwrite'
   );
-  await Promise.all([
-    tx.objectStore('workoutLogs').clear(),
-    tx.objectStore('foodLogs').clear(),
-    tx.objectStore('foodLibrary').clear(),
-    tx.objectStore('bodyStats').clear(),
-    tx.objectStore('waterLogs').clear(),
-    tx.objectStore('workoutTemplates').clear(),
-  ]);
-  const writes = [
-    ...workoutLogs.map((row) => tx.objectStore('workoutLogs').put(row)),
-    ...foodLogs.map((row) => tx.objectStore('foodLogs').put(row)),
-    ...foodLibrary.map((row) => tx.objectStore('foodLibrary').put(row)),
-    ...bodyStats.map((row) => tx.objectStore('bodyStats').put(row)),
-    ...waterLogs.map((row) => tx.objectStore('waterLogs').put(row)),
-    ...templates.map((row) => tx.objectStore('workoutTemplates').put(row)),
-  ];
-  await Promise.all(writes);
-  await tx.done;
+  const writes = [];
+  try {
+    entries.forEach(([name, rows]) => {
+      const store = tx.objectStore(name);
+      writes.push(store.clear());
+      rows.forEach((row) => writes.push(store.put(row)));
+    });
+    await Promise.all([...writes, tx.done]);
+  } catch (err) {
+    try {
+      tx.abort();
+    } catch {
+      // already aborted
+    }
+    await Promise.allSettled([...writes, tx.done]);
+    throw err;
+  }
 }

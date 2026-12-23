@@ -5,6 +5,11 @@ const ACTIVITY_MULTIPLIERS = {
   very_active: 1.725,
 };
 
+// Daily calories added to TDEE for each weight goal. 500 under is the usual
+// one-pound-a-week cut; 300 over is a slow bulk.
+const GOAL_ADJUSTMENT = { lose: -500, maintain: 0, gain: 300 };
+const MIN_CALORIES = { male: 1500, female: 1200 };
+
 function lbsToKg(lbs) {
   return lbs * 0.453592;
 }
@@ -37,4 +42,13 @@ export function calculateMacros(calories) {
     carbs,
     fat,
   };
+}
+
+// Full set of auto goals for a profile, or null if the profile is incomplete
+export function calculateAutoGoals(profile, weightGoal) {
+  const tdee = calculateTDEE(profile);
+  if (!tdee) return null;
+  const target = tdee + (GOAL_ADJUSTMENT[weightGoal] || 0);
+  const calories = Math.max(target, Math.min(tdee, MIN_CALORIES[profile.sex] || 1500));
+  return { calories, ...calculateMacros(calories) };
 }

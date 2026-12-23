@@ -13,49 +13,44 @@ import {
   deleteTemplate,
 } from '../db';
 import { getSettings } from '../storage';
-import { localDateStr, formatDateFull, formatDate } from '../utils/helpers';
+import { showToast } from '../components/Toast';
+import { localDateStr, formatDateFull, formatDate, formatDuration } from '../utils/helpers';
+import { SPLITS } from '../utils/splits';
+import {
+  MUSCLE_GROUP_ORDER,
+  buildExerciseMap,
+  exerciseKey,
+  getLiftVolume,
+  getMuscleGroup,
+  roundWeight,
+} from '../utils/workouts';
 
-const SPLITS = {
-  none: {
-    label: 'No Split',
-    days: [],
-  },
-  ppl: {
-    label: 'Push / Pull / Legs',
-    days: ['Push', 'Pull', 'Legs'],
-  },
-  upper_lower: {
-    label: 'Upper / Lower',
-    days: ['Upper', 'Lower'],
-  },
-  bro: {
-    label: 'Bro Split',
-    days: ['Chest', 'Back', 'Shoulders', 'Arms', 'Legs'],
-  },
-};
+const EMPTY_CARDIO = { type: '', duration: '', distance: '', calories: '' };
+const MAX_SETS = 50;
 
-const MUSCLE_GROUP_KEYWORDS = {
-  Chest: ['bench', 'chest', 'fly', 'pec', 'push-up', 'pushup', 'dip'],
-  Back: ['row', 'lat', 'pull-up', 'pullup', 'pull up', 'deadlift', 'back', 'face pull'],
-  Shoulders: ['shoulder', 'overhead', 'lateral', 'front raise', 'shrug', 'arnold'],
-  Arms: ['curl', 'tricep', 'bicep', 'hammer', 'extension', 'pushdown', 'skull'],
-  Legs: ['squat', 'lunge', 'leg press', 'calf', 'hamstring', 'quad', 'glute', 'hip thrust', 'rdl'],
-  Core: ['plank', 'crunch', 'ab ', 'sit-up', 'situp', 'russian twist'],
-};
+const countLabel = (n) => `${n} exercise${n === 1 ? '' : 's'}`;
 
-const MUSCLE_GROUP_ORDER = ['Chest', 'Back', 'Shoulders', 'Arms', 'Legs', 'Core', 'Other'];
+// "3 × 5 @ 185 lbs" for a template exercise, going by the working sets
+function formatPlan(ex) {
+  if (!ex.setData) return `${ex.sets} × ${ex.reps} @ ${ex.weight} lbs`;
+  const working = ex.setData.filter((set) => !set.isWarmup);
+  const shown = working.length > 0 ? working : ex.setData;
+  return `${shown.length} × ${shown[0]?.reps ?? 0} @ ${shown[0]?.weight ?? 0} lbs`;
+}
 
-function getMuscleGroup(name) {
-  const lower = name.toLowerCase();
-  for (const [group, keywords] of Object.entries(MUSCLE_GROUP_KEYWORDS))
-    if (keywords.some((t) => lower.includes(t))) return group;
-  return 'Other';
+function readSavedTimer() {
+  try {
+    return JSON.parse(localStorage.getItem('workoutTimerStart'));
+  } catch {
+    return null;
+  }
 }
 
 export default function Fitness() {
   const [date, setDate] = useState(localDateStr());
+  // date stays null until the first load, which blocks saves over an unread log
   const [workout, setWorkout] = useState({
-    date: localDateStr(),
+    date: null,
     lifts: [],
     cardio: [],
   });
@@ -75,12 +70,7 @@ export default function Fitness() {
   const [editingLiftIdx, setEditingLiftIdx] = useState(null);
   const [editSets, setEditSets] = useState([]);
   const [editingCardioIdx, setEditingCardioIdx] = useState(null);
-  const [editCardioData, setEditCardioData] = useState({
-    type: '',
-    duration: '',
-    distance: '',
-    calories: '',
-  });
+  const [editCardioData, setEditCardioData] = useState(EMPTY_CARDIO);
   const [timerStart, setTimerStart] = useState(null);
   const [timerDate, setTimerDate] = useState(null);
   const [elapsedSec, setElapsedSec] = useState(0);
@@ -115,24 +105,31 @@ export default function Fitness() {
   const cardioSuggestionsRef = useRef(null);
 
   useEffect(() => {
-    loadWorkout(date);
+    let stale = false;
+    getWorkoutLog(date).then((log) => {
+      if (stale) return;
+      const loaded = { lifts: [], cardio: [], ...log, date };
+      setWorkout(loaded);
+      setSplitDay(loaded.splitDay || null);
+    });
     loadExerciseNames();
     loadCardioTypes();
     loadTemplates();
     setSettings(getSettings());
     setShowManualTime(false);
     setManualMinutes('');
-    const savedTimer = localStorage.getItem('workoutTimerStart');
-    if (savedTimer) {
-      const timer = JSON.parse(savedTimer);
-      setTimerStart(timer.startedAt);
-      setTimerDate(timer.date);
-      setElapsedSec(Math.floor((Date.now() - new Date(timer.startedAt).getTime()) / 1000));
-    } else {
-      setTimerStart(null);
-      setTimerDate(null);
-      setElapsedSec(0);
-    }
+    // Open editors point at a row index on the day being left
+    closeSetEditor();
+    cancelEditCardio();
+    const timer = readSavedTimer();
+    setTimerStart(timer?.startedAt ?? null);
+    setTimerDate(timer?.date ?? null);
+    setElapsedSec(
+      timer ? Math.floor((Date.now() - new Date(timer.startedAt).getTime()) / 1000) : 0
+    );
+    return () => {
+      stale = true;
+    };
   }, [date]);
 
   useEffect(() => {
@@ -149,14 +146,14 @@ export default function Fitness() {
     return () => clearInterval(interval);
   }, [timerStart]);
 
-  async function loadWorkout(d) {
-    const loaded = (await getWorkoutLog(d)) || {
-      date: d,
-      lifts: [],
-      cardio: [],
-    };
-    setWorkout(loaded);
-    setSplitDay(loaded.splitDay || null);
+  // Every edit to the day on screen goes through here. Skips the write if the log
+  // for this date hasn't loaded yet, so one day can't be saved over another.
+  async function updateWorkout(changes) {
+    if (workout.date !== date) return false;
+    const updated = { ...workout, ...changes };
+    await saveWorkoutLog(updated);
+    setWorkout((cur) => (cur.date === updated.date ? updated : cur));
+    return true;
   }
 
   async function loadExerciseNames() {
@@ -174,16 +171,6 @@ export default function Fitness() {
     setTemplates(loaded);
   }
 
-  function getMaxWeight(lift) {
-    if (lift.setData) {
-      if (lift.setData.length === 0) return lift.weight ?? 0;
-      const workingSets = lift.setData.filter((set) => !set.isWarmup);
-      const countedSets = workingSets.length > 0 ? workingSets : lift.setData;
-      return Math.max(...countedSets.map((set) => set.weight));
-    }
-    return lift.weight;
-  }
-
   function formatLift(lift) {
     if (!lift.setData) return `${lift.sets}×${lift.reps} @ ${lift.weight} lbs`;
     const warmups = lift.setData.filter((set) => set.isWarmup);
@@ -198,42 +185,19 @@ export default function Fitness() {
     setLoadingProgress(true);
     try {
       const allLogs = await getAllWorkoutLogs();
-      const exerciseMap = {};
-      allLogs.forEach((log) => {
-        (log.lifts || []).forEach((lift) => {
-          if (!lift.exercise) return;
-          const maxWeight = getMaxWeight(lift);
-          if (maxWeight == null || isNaN(maxWeight)) return;
-          if (!exerciseMap[lift.exercise]) {
-            exerciseMap[lift.exercise] = {};
-          }
-          const cur = exerciseMap[lift.exercise][log.date];
-          if (cur === undefined || maxWeight > cur) {
-            exerciseMap[lift.exercise][log.date] = maxWeight;
-          }
-        });
-      });
-      const result = Object.keys(exerciseMap)
-        .sort()
-        .map((name) => {
-          const dateMap = exerciseMap[name];
-          const sortedDates = Object.keys(dateMap).sort();
-          const sparklineData = sortedDates.map((d) => ({
-            date: d,
-            value: dateMap[d],
-          }));
-          const pr = Math.max(...sparklineData.map((p) => p.value));
-          const lastDate = sortedDates[sortedDates.length - 1];
-          const prevSessionWeight =
-            sortedDates.length >= 2 ? dateMap[sortedDates[sortedDates.length - 2]] : null;
+      const result = Object.values(buildExerciseMap(allLogs))
+        .map(({ name, byDate }) => {
+          const dates = Object.keys(byDate).sort();
+          const sparklineData = dates.map((d) => ({ date: d, value: byDate[d] }));
           return {
             name,
-            pr,
-            prevSessionWeight,
+            pr: Math.max(...sparklineData.map((p) => p.value)),
+            prevSessionWeight: dates.length >= 2 ? byDate[dates[dates.length - 2]] : null,
             sparklineData,
-            lastDate,
+            lastDate: dates[dates.length - 1],
           };
-        });
+        })
+        .sort((a, b) => a.name.localeCompare(b.name));
       setProgressData(result);
     } finally {
       setLoadingProgress(false);
@@ -261,13 +225,7 @@ export default function Fitness() {
 
   async function handleSplitDayChange(day) {
     const next = splitDay === day ? null : day;
-    setSplitDay(next);
-    const updated = {
-      ...workout,
-      splitDay: next || undefined,
-    };
-    await saveWorkoutLog(updated);
-    setWorkout(updated);
+    if (await updateWorkout({ splitDay: next || undefined })) setSplitDay(next);
   }
 
   function handleExerciseInput(val) {
@@ -289,35 +247,29 @@ export default function Fitness() {
 
   async function lookupHistory(name) {
     const history = await getExerciseHistory(name);
-    if (history.length > 0) {
-      setExerciseHistory(history[0]);
-      setHistoryExercise(name);
-    } else {
-      setExerciseHistory(null);
+    setExerciseHistory(history.find((session) => session.date < date) ?? null);
+    setHistoryExercise(name);
+  }
+
+  // Turns the add-lift inputs into a lift, or returns null if they don't make sense
+  function readLiftForm() {
+    const sets = parseInt(liftSets);
+    const reps = parseInt(liftReps);
+    const weight = parseFloat(liftWeight);
+    const key = exerciseKey(liftExercise);
+    if (!key || !(sets > 0 && sets <= MAX_SETS) || !(reps > 0) || !(weight >= 0)) {
+      showToast('Enter an exercise, sets, reps and weight', 'error');
+      return null;
     }
+    // Reuse the existing spelling so history and PRs stay on one exercise
+    const name = exerciseNames.find((n) => exerciseKey(n) === key) ?? liftExercise.trim();
+    return { exercise: name, setData: Array.from({ length: sets }, () => ({ reps, weight })) };
   }
 
   async function addLift() {
-    if (!liftExercise || !liftSets || !liftReps || !liftWeight) return;
-    const newLift = {
-      exercise: liftExercise,
-      setData: Array.from(
-        {
-          length: parseInt(liftSets),
-        },
-        () => ({
-          reps: parseInt(liftReps),
-          weight: parseFloat(liftWeight),
-        })
-      ),
-    };
-    const updated = {
-      ...workout,
-      date,
-      lifts: [...(workout.lifts || []), newLift],
-    };
-    await saveWorkoutLog(updated);
-    setWorkout(updated);
+    const lift = readLiftForm();
+    if (!lift) return;
+    if (!(await updateWorkout({ lifts: [...(workout.lifts || []), lift] }))) return;
     resetLiftForm();
     loadExerciseNames();
   }
@@ -332,33 +284,30 @@ export default function Fitness() {
     setShowSuggestions(false);
   }
 
+  // Reps and weight stay as text while editing. Parsing on every keystroke would
+  // eat the decimal point in "52.5".
   function openSetEditor(index) {
     setEditingLiftIdx(index);
     setEditSets(
       workout.lifts[index].setData.map((set) => ({
         ...set,
+        reps: set.reps ? String(set.reps) : '',
+        weight: set.weight ? String(set.weight) : '',
       }))
     );
     setShowLiftForm(false);
   }
 
   async function saveSetEdits() {
-    const lifts = workout.lifts.map((lift, i) =>
-      i === editingLiftIdx
-        ? {
-            ...lift,
-            setData: editSets,
-          }
-        : lift
-    );
-    const updated = {
-      ...workout,
-      lifts,
-    };
-    await saveWorkoutLog(updated);
-    setWorkout(updated);
-    setEditingLiftIdx(null);
-    setEditSets([]);
+    const setData = editSets.map((set) => ({
+      ...set,
+      reps: parseInt(set.reps) || 0,
+      weight: parseFloat(set.weight) || 0,
+    }));
+    await updateWorkout({
+      lifts: workout.lifts.map((lift, i) => (i === editingLiftIdx ? { ...lift, setData } : lift)),
+    });
+    closeSetEditor();
   }
 
   function closeSetEditor() {
@@ -367,16 +316,7 @@ export default function Fitness() {
   }
 
   function updateSet(index, field, val) {
-    setEditSets((sets) =>
-      sets.map((set, i) =>
-        i === index
-          ? {
-              ...set,
-              [field]: field === 'reps' ? parseInt(val) || 0 : parseFloat(val) || 0,
-            }
-          : set
-      )
-    );
+    setEditSets((sets) => sets.map((set, i) => (i === index ? { ...set, [field]: val } : set)));
   }
 
   function addSet() {
@@ -385,8 +325,8 @@ export default function Fitness() {
       return [
         ...sets,
         {
-          reps: lastSet?.reps ?? 0,
-          weight: lastSet?.weight ?? 0,
+          reps: lastSet?.reps ?? '',
+          weight: lastSet?.weight ?? '',
         },
       ];
     });
@@ -397,8 +337,8 @@ export default function Fitness() {
       const lastWarmup = sets.filter((set) => set.isWarmup).pop();
       return [
         {
-          reps: lastWarmup?.reps ?? 0,
-          weight: lastWarmup?.weight ?? 0,
+          reps: lastWarmup?.reps ?? '',
+          weight: lastWarmup?.weight ?? '',
           isWarmup: true,
         },
         ...sets,
@@ -408,13 +348,7 @@ export default function Fitness() {
 
   async function removeSet(index) {
     if (editSets.length === 1) {
-      const lifts = workout.lifts.filter((lift, i) => i !== editingLiftIdx);
-      const updated = {
-        ...workout,
-        lifts,
-      };
-      await saveWorkoutLog(updated);
-      setWorkout(updated);
+      await removeLift(editingLiftIdx);
       closeSetEditor();
     } else {
       setEditSets((sets) => sets.filter((set, i) => i !== index));
@@ -422,14 +356,7 @@ export default function Fitness() {
   }
 
   async function removeLift(index) {
-    const lifts = [...workout.lifts];
-    lifts.splice(index, 1);
-    const updated = {
-      ...workout,
-      lifts,
-    };
-    await saveWorkoutLog(updated);
-    setWorkout(updated);
+    await updateWorkout({ lifts: workout.lifts.filter((lift, i) => i !== index) });
   }
 
   function handleCardioTypeInput(val) {
@@ -450,43 +377,37 @@ export default function Fitness() {
     setFilteredCardioTypes([]);
   }
 
+  // Turns the cardio inputs into an entry, or returns null if they don't make sense
+  function readCardio({ type, duration, distance, calories }) {
+    const minutes = parseInt(duration);
+    if (!type.trim() || !(minutes > 0)) {
+      showToast('Enter a type and duration', 'error');
+      return null;
+    }
+    return {
+      type: type.trim(),
+      duration: minutes,
+      distance: parseFloat(distance) || null,
+      calories: parseInt(calories) || null,
+    };
+  }
+
   async function addCardio() {
-    if (!cardioType || !cardioDuration) return;
-    const newCardio = {
+    const entry = readCardio({
       type: cardioType,
-      duration: parseInt(cardioDuration),
-      distance: cardioDistance ? parseFloat(cardioDistance) : null,
-      calories: cardioCalories ? parseInt(cardioCalories) : null,
-    };
-    const updated = {
-      ...workout,
-      date,
-      cardio: [...(workout.cardio || []), newCardio],
-    };
-    await saveWorkoutLog(updated);
-    setWorkout(updated);
+      duration: cardioDuration,
+      distance: cardioDistance,
+      calories: cardioCalories,
+    });
+    if (!entry) return;
+    if (!(await updateWorkout({ cardio: [...(workout.cardio || []), entry] }))) return;
     resetCardioForm();
     loadCardioTypes();
   }
 
   async function removeCardio(index) {
-    if (editingCardioIdx === index) {
-      setEditingCardioIdx(null);
-      setEditCardioData({
-        type: '',
-        duration: '',
-        distance: '',
-        calories: '',
-      });
-    }
-    const cardio = [...workout.cardio];
-    cardio.splice(index, 1);
-    const updated = {
-      ...workout,
-      cardio,
-    };
-    await saveWorkoutLog(updated);
-    setWorkout(updated);
+    cancelEditCardio();
+    await updateWorkout({ cardio: workout.cardio.filter((entry, i) => i !== index) });
   }
 
   function startEditCardio(index) {
@@ -501,39 +422,18 @@ export default function Fitness() {
   }
 
   async function saveEditCardio() {
-    const cardio = workout.cardio.map((entry, i) =>
-      i === editingCardioIdx
-        ? {
-            type: editCardioData.type,
-            duration: parseInt(editCardioData.duration) || 0,
-            distance: editCardioData.distance ? parseFloat(editCardioData.distance) : null,
-            calories: editCardioData.calories ? parseInt(editCardioData.calories) : null,
-          }
-        : entry
-    );
-    const updated = {
-      ...workout,
-      cardio,
-    };
-    await saveWorkoutLog(updated);
-    setWorkout(updated);
-    setEditingCardioIdx(null);
-    setEditCardioData({
-      type: '',
-      duration: '',
-      distance: '',
-      calories: '',
+    const edited = readCardio(editCardioData);
+    if (!edited) return;
+    await updateWorkout({
+      cardio: workout.cardio.map((entry, i) => (i === editingCardioIdx ? edited : entry)),
     });
+    cancelEditCardio();
+    loadCardioTypes();
   }
 
   function cancelEditCardio() {
     setEditingCardioIdx(null);
-    setEditCardioData({
-      type: '',
-      duration: '',
-      distance: '',
-      calories: '',
-    });
+    setEditCardioData(EMPTY_CARDIO);
   }
 
   function resetCardioForm() {
@@ -546,112 +446,58 @@ export default function Fitness() {
     setShowCardioSuggestions(false);
   }
 
+  // Checks are keyed by position so an exercise can appear twice in a template
   function openTemplate(template) {
     setActiveTemplate(template);
-    const checks = {};
-    template.exercises.forEach((ex) => {
-      checks[ex.exercise] = true;
-    });
-    setTemplateChecks(checks);
+    setTemplateChecks(Object.fromEntries(template.exercises.map((ex, i) => [i, true])));
+  }
+
+  // Older lifts and templates have flat sets/reps/weight instead of setData
+  function withSetData({ exercise, setData, sets, reps, weight }) {
+    return {
+      exercise,
+      setData: setData ?? Array.from({ length: sets }, () => ({ reps, weight })),
+    };
   }
 
   async function applyTemplate() {
-    const toAdd = activeTemplate.exercises
-      .filter((ex) => templateChecks[ex.exercise])
-      .map((ex) => ({
-        exercise: ex.exercise,
-        setData:
-          ex.setData ??
-          Array.from(
-            {
-              length: ex.sets,
-            },
-            () => ({
-              reps: ex.reps,
-              weight: ex.weight,
-            })
-          ),
-      }));
-    const updated = {
-      ...workout,
-      date,
-      lifts: [...(workout.lifts || []), ...toAdd],
-    };
-    await saveWorkoutLog(updated);
-    setWorkout(updated);
+    const toAdd = activeTemplate.exercises.filter((ex, i) => templateChecks[i]).map(withSetData);
+    if (!(await updateWorkout({ lifts: [...(workout.lifts || []), ...toAdd] }))) return;
     setShowTemplatePanel(false);
     setActiveTemplate(null);
   }
 
   async function handleSaveAsTemplate() {
-    if (!(!saveTemplateName.trim() || workout.lifts.length === 0)) {
-      await saveTemplate({
-        name: saveTemplateName.trim(),
-        exercises: workout.lifts.map((lift) => ({
-          exercise: lift.exercise,
-          setData:
-            lift.setData ??
-            Array.from(
-              {
-                length: lift.sets,
-              },
-              () => ({
-                reps: lift.reps,
-                weight: lift.weight,
-              })
-            ),
-        })),
-      });
-      await loadTemplates();
-      setSaveTemplateName('');
-      setShowSaveTemplate(false);
-    }
+    if (!saveTemplateName.trim() || workout.lifts.length === 0) return;
+    await saveTemplate({
+      name: saveTemplateName.trim(),
+      exercises: workout.lifts.map(withSetData),
+    });
+    await loadTemplates();
+    setSaveTemplateName('');
+    setShowSaveTemplate(false);
   }
 
   async function handleDeleteTemplate(id) {
     await deleteTemplate(id);
     await loadTemplates();
-    if (activeTemplate?.id === id) {
-      setActiveTemplate(null);
-    }
+    if (activeTemplate?.id === id) setActiveTemplate(null);
   }
 
   function addExerciseToNewTemplate() {
-    if (!(!liftExercise || !liftSets || !liftReps || !liftWeight)) {
-      setNewTemplateExercises([
-        ...newTemplateExercises,
-        {
-          exercise: liftExercise,
-          setData: Array.from(
-            {
-              length: parseInt(liftSets),
-            },
-            () => ({
-              reps: parseInt(liftReps),
-              weight: parseFloat(liftWeight),
-            })
-          ),
-        },
-      ]);
-      setLiftExercise('');
-      setLiftSets('');
-      setLiftReps('');
-      setLiftWeight('');
-      setShowSuggestions(false);
-    }
+    const lift = readLiftForm();
+    if (!lift) return;
+    setNewTemplateExercises([...newTemplateExercises, lift]);
+    resetLiftForm();
   }
 
   async function saveNewTemplate() {
-    if (!(!newTemplateName.trim() || newTemplateExercises.length === 0)) {
-      await saveTemplate({
-        name: newTemplateName.trim(),
-        exercises: newTemplateExercises,
-      });
-      await loadTemplates();
-      setNewTemplateName('');
-      setNewTemplateExercises([]);
-      setShowNewTemplate(false);
-    }
+    if (!newTemplateName.trim() || newTemplateExercises.length === 0) return;
+    await saveTemplate({ name: newTemplateName.trim(), exercises: newTemplateExercises });
+    await loadTemplates();
+    setNewTemplateName('');
+    setNewTemplateExercises([]);
+    setShowNewTemplate(false);
   }
 
   function formatElapsed(totalSeconds) {
@@ -663,100 +509,60 @@ export default function Fitness() {
       : `${minutes}:${seconds.toString().padStart(2, '0')}`;
   }
 
-  function formatDuration(minutes) {
-    return minutes
-      ? minutes >= 60
-        ? `${Math.floor(minutes / 60)}h ${minutes % 60}m`
-        : `${minutes}m`
-      : '';
-  }
-
   async function startWorkout() {
-    const now = new Date().toISOString();
-    setTimerStart(now);
-    setTimerDate(date);
-    setElapsedSec(0);
-    localStorage.setItem(
-      'workoutTimerStart',
-      JSON.stringify({
-        date,
-        startedAt: now,
-      })
-    );
-    const updated = {
-      ...workout,
-      startedAt: now,
+    const startedAt = new Date().toISOString();
+    const saved = await updateWorkout({
+      startedAt,
       endedAt: undefined,
       durationMinutes: undefined,
-    };
-    await saveWorkoutLog(updated);
-    setWorkout(updated);
+    });
+    if (!saved) return;
+    localStorage.setItem('workoutTimerStart', JSON.stringify({ date, startedAt }));
+    setTimerStart(startedAt);
+    setTimerDate(date);
+    setElapsedSec(0);
   }
 
-  async function endWorkout() {
-    const now = new Date().toISOString();
-    const minutes = Math.max(1, Math.round(elapsedSec / 60));
-    const savedTimer = localStorage.getItem('workoutTimerStart');
-    const sessionDate = savedTimer ? JSON.parse(savedTimer).date : date;
-    const updated = {
-      ...(sessionDate === date
-        ? workout
-        : (await getWorkoutLog(sessionDate)) || {
-            date: sessionDate,
-            lifts: [],
-            cardio: [],
-          }),
-      endedAt: now,
-      durationMinutes: minutes,
-    };
-    await saveWorkoutLog(updated);
-    if (sessionDate === date) {
-      setWorkout(updated);
+  // The running timer can belong to a different day than the one on screen, like
+  // when a session goes past midnight.
+  async function finishTimer(changes) {
+    if (timerDate === date) {
+      if (!(await updateWorkout(changes))) return;
+    } else {
+      const log = await getWorkoutLog(timerDate);
+      await saveWorkoutLog({ lifts: [], cardio: [], ...log, date: timerDate, ...changes });
     }
+    localStorage.removeItem('workoutTimerStart');
     setTimerStart(null);
     setTimerDate(null);
-    localStorage.removeItem('workoutTimerStart');
+    setElapsedSec(0);
+  }
+
+  function endWorkout() {
+    // Measure from the start time. The on-screen counter lags after iOS suspends the app.
+    const ms = Date.now() - new Date(timerStart).getTime();
+    return finishTimer({
+      endedAt: new Date().toISOString(),
+      durationMinutes: Math.max(1, Math.round(ms / 60000)),
+    });
+  }
+
+  function cancelTimer() {
+    return finishTimer({ startedAt: undefined, endedAt: undefined, durationMinutes: undefined });
   }
 
   async function clearSession() {
-    const savedTimer = localStorage.getItem('workoutTimerStart');
-    const sessionDate = savedTimer ? JSON.parse(savedTimer).date : date;
-    setTimerStart(null);
-    setTimerDate(null);
-    setElapsedSec(0);
-    setShowManualTime(false);
-    setManualMinutes('');
-    localStorage.removeItem('workoutTimerStart');
-    const updated = {
-      ...(sessionDate === date
-        ? workout
-        : (await getWorkoutLog(sessionDate)) || {
-            date: sessionDate,
-            lifts: [],
-            cardio: [],
-          }),
-      startedAt: undefined,
-      endedAt: undefined,
-      durationMinutes: undefined,
-    };
-    await saveWorkoutLog(updated);
-    if (sessionDate === date) {
-      setWorkout(updated);
-    }
+    await updateWorkout({ startedAt: undefined, endedAt: undefined, durationMinutes: undefined });
   }
 
   async function saveManualTime() {
     const minutes = parseInt(manualMinutes);
-    if (!minutes || minutes <= 0) return;
-    const updated = {
-      ...workout,
-      durationMinutes: minutes,
-    };
-    await saveWorkoutLog(updated);
-    setWorkout(updated);
+    if (!(minutes > 0)) return;
+    await updateWorkout({ durationMinutes: minutes });
     setShowManualTime(false);
     setManualMinutes('');
   }
+
   const isToday = date === localDateStr();
   const splitDays = SPLITS[settings.split]?.days || [];
   const filteredProgress = progressData
@@ -783,7 +589,7 @@ export default function Fitness() {
           ›
         </button>
       </div>
-      {timerStart && timerDate === date ? (
+      {timerStart && (timerDate === date || isToday) ? (
         <div
           className="card-hero session-card session-card--active"
           style={{
@@ -812,7 +618,7 @@ export default function Fitness() {
             >
               End Workout
             </button>
-            <button className="btn-delete" onClick={clearSession} title="Cancel timer">
+            <button className="btn-delete" onClick={cancelTimer} title="Cancel timer">
               ×
             </button>
           </div>
@@ -1002,17 +808,17 @@ export default function Fitness() {
                 </button>
                 <span className="template-checklist-title">{activeTemplate.name}</span>
               </div>
-              {activeTemplate.exercises.map((ex) => {
+              {activeTemplate.exercises.map((ex, i) => {
                 return (
-                  <div key={ex.exercise} className="template-exercise-row">
+                  <div key={i} className="template-exercise-row">
                     <label className="custom-checkbox">
                       <input
                         type="checkbox"
-                        checked={!!templateChecks[ex.exercise]}
+                        checked={!!templateChecks[i]}
                         onChange={(e) =>
                           setTemplateChecks({
                             ...templateChecks,
-                            [ex.exercise]: e.target.checked,
+                            [i]: e.target.checked,
                           })
                         }
                       />
@@ -1020,10 +826,7 @@ export default function Fitness() {
                     </label>
                     <div className="template-exercise-info">
                       <div className="template-exercise-name">{ex.exercise}</div>
-                      <div className="template-exercise-detail">
-                        {ex.setData?.length ?? ex.sets} × {ex.setData?.[0]?.reps ?? ex.reps} @{' '}
-                        {ex.setData?.[0]?.weight ?? ex.weight} lbs
-                      </div>
+                      <div className="template-exercise-detail">{formatPlan(ex)}</div>
                     </div>
                   </div>
                 );
@@ -1082,9 +885,7 @@ export default function Fitness() {
                   {newTemplateExercises.map((ex, i) => {
                     return (
                       <div key={i} className="new-template-exercise-item">
-                        {ex.exercise} — {ex.setData?.length ?? ex.sets}×
-                        {ex.setData?.[0]?.reps ?? ex.reps} @ {ex.setData?.[0]?.weight ?? ex.weight}{' '}
-                        lbs
+                        {ex.exercise} — {formatPlan(ex)}
                       </div>
                     );
                   })}
@@ -1205,7 +1006,9 @@ export default function Fitness() {
                 ) : (
                   <div className="template-grid">
                     {templates.map((template) => (
-                      <button
+                      <div
+                        role="button"
+                        tabIndex={0}
                         key={template.id}
                         className="template-tile"
                         onClick={() => openTemplate(template)}
@@ -1219,7 +1022,7 @@ export default function Fitness() {
                           }}
                         >
                           <span className="template-tile-count">
-                            {template.exercises.length} exercises
+                            {countLabel(template.exercises.length)}
                           </span>
                           <button
                             className="btn-delete"
@@ -1234,7 +1037,7 @@ export default function Fitness() {
                             ×
                           </button>
                         </div>
-                      </button>
+                      </div>
                     ))}
                   </div>
                 )}
@@ -1280,7 +1083,7 @@ export default function Fitness() {
                   >
                     <span className="template-tile-name">{template.name}</span>
                     <span className="template-tile-count">
-                      {template.exercises.length} exercises
+                      {countLabel(template.exercises.length)}
                     </span>
                   </button>
                 ))}
@@ -1412,9 +1215,9 @@ export default function Fitness() {
                   </div>
                 )}
               </div>
-              {exerciseHistory && historyExercise.toLowerCase() === liftExercise.toLowerCase() && (
+              {exerciseHistory && exerciseKey(historyExercise) === exerciseKey(liftExercise) && (
                 <div className="history-hint">
-                  Last time ({exerciseHistory.date}):{' '}
+                  Last time ({formatDate(exerciseHistory.date)}):{' '}
                   {exerciseHistory.lifts.map((lift, i) => (
                     <span key={i}>
                       {formatLift(lift)}
@@ -1720,7 +1523,9 @@ export default function Fitness() {
               const renderExerciseCard = (ex) => {
                 const lastWeight = ex.sparklineData[ex.sparklineData.length - 1].value;
                 const delta =
-                  ex.prevSessionWeight !== null ? lastWeight - ex.prevSessionWeight : null;
+                  ex.prevSessionWeight !== null
+                    ? roundWeight(lastWeight - ex.prevSessionWeight)
+                    : null;
                 const trendClass =
                   delta === null ? 'neutral' : delta > 0 ? 'up' : delta < 0 ? 'down' : 'neutral';
                 const isExpanded = expandedExercise === ex.name;
@@ -1790,14 +1595,7 @@ export default function Fitness() {
                         ) : (
                           expandedHistory.slice(0, 10).map((session) => {
                             const totalVolume = session.lifts.reduce(
-                              (sum, lift) =>
-                                lift.setData
-                                  ? sum +
-                                    lift.setData.reduce(
-                                      (setSum, set) => setSum + (set.reps || 0) * (set.weight || 0),
-                                      0
-                                    )
-                                  : sum + (lift.sets || 0) * (lift.reps || 0) * (lift.weight || 0),
+                              (sum, lift) => sum + getLiftVolume(lift),
                               0
                             );
                             return (
@@ -1877,7 +1675,7 @@ export default function Fitness() {
                         <input
                           type="text"
                           inputMode="numeric"
-                          value={editSets[i].reps === 0 ? '' : String(editSets[i].reps)}
+                          value={editSets[i].reps}
                           onChange={(e) => updateSet(i, 'reps', e.target.value.replace(/\D/g, ''))}
                         />
                       </div>
@@ -1885,8 +1683,8 @@ export default function Fitness() {
                         <span className="edit-field-label">Weight (lbs)</span>
                         <input
                           type="text"
-                          inputMode="numeric"
-                          value={editSets[i].weight === 0 ? '' : String(editSets[i].weight)}
+                          inputMode="decimal"
+                          value={editSets[i].weight}
                           onChange={(e) =>
                             updateSet(i, 'weight', e.target.value.replace(/[^\d.]/g, ''))
                           }

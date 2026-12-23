@@ -21,6 +21,11 @@ export function formatDateFull(dateStr) {
   });
 }
 
+export function formatDuration(minutes) {
+  if (!minutes) return '';
+  return minutes >= 60 ? `${Math.floor(minutes / 60)}h ${minutes % 60}m` : `${minutes}m`;
+}
+
 export function daysAgo(n) {
   const d = new Date();
   d.setDate(d.getDate() - n);
