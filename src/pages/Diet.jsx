@@ -1,33 +1,32 @@
 import { useEffect, useRef, useState } from 'react';
+import { CheckIcon } from '../components/icons';
+import { showToast } from '../components/Toast';
+import ProgressBar from '../components/ProgressBar';
 import {
   getFoodLogsByDate,
-  getAllFoodLogs,
-  addFoodLog,
-  deleteFoodLog,
-  updateFoodLog,
   getAllFoodLibrary,
-  addToFoodLibrary,
-  deleteFoodLibraryItem,
   getWaterLog,
   saveWaterLog,
+  getAllFoodLogs,
+  addFoodLog,
+  addToFoodLibrary,
+  deleteFoodLibraryItem,
+  deleteFoodLog,
+  updateFoodLog,
 } from '../db';
 import { getGoals, saveGoals } from '../storage';
-import { todayStr, formatDateFull } from '../utils/helpers';
-import ProgressBar from '../components/ProgressBar';
-import { DietIcon, CheckIcon } from '../components/icons';
+import { localDateStr, formatDateFull } from '../utils/helpers';
 
 export default function Diet() {
-  const [date, setDate] = useState(todayStr());
+  const [date, setDate] = useState(localDateStr());
   const [foods, setFoods] = useState([]);
   const [goals, setGoals] = useState(getGoals());
   const [view, setView] = useState('log');
-
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState([]);
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState('');
   const [recentFoods, setRecentFoods] = useState([]);
-
   const [manualName, setManualName] = useState('');
   const [manualCals, setManualCals] = useState('');
   const [manualProtein, setManualProtein] = useState('');
@@ -35,21 +34,15 @@ export default function Diet() {
   const [manualFat, setManualFat] = useState('');
   const [manualServings, setManualServings] = useState('1');
   const [manualUnit, setManualUnit] = useState('');
-
   const [library, setLibrary] = useState([]);
-  const [librarySavedMsg, setLibrarySavedMsg] = useState('');
-
   const [selectedFood, setSelectedFood] = useState(null);
   const [servingQty, setServingQty] = useState('1');
   const [servingUnitIdx, setServingUnitIdx] = useState(0);
   const [loadingMeasures, setLoadingMeasures] = useState(false);
-
   const [waterOz, setWaterOz] = useState(0);
   const [customWater, setCustomWater] = useState('');
-
   const [editingFoodId, setEditingFoodId] = useState(null);
   const [editFoodData, setEditFoodData] = useState({});
-
   const searchInputRef = useRef(null);
 
   useEffect(() => {
@@ -58,7 +51,6 @@ export default function Diet() {
     loadRecentFoods();
     loadWaterLog(date);
   }, [date]);
-
 
   async function loadFoods(d) {
     const f = await getFoodLogsByDate(d);
@@ -79,27 +71,30 @@ export default function Diet() {
   async function addWater(oz) {
     if (!oz) return;
     const newTotal = Math.max(0, waterOz + oz);
-    await saveWaterLog({ date, oz: newTotal });
+    await saveWaterLog({
+      date,
+      oz: newTotal,
+    });
     setWaterOz(newTotal);
   }
 
   function updateWaterGoal(val) {
-    const updated = { ...goals, waterGoal: parseInt(val) || 64 };
+    const updated = {
+      ...goals,
+      waterGoal: parseInt(val) || 64,
+    };
     setGoals(updated);
     saveGoals(updated);
   }
 
   async function loadRecentFoods() {
     const all = await getAllFoodLogs();
-    // Sort by date descending, deduplicate by name, take top 6
     const seen = new Set();
     const recent = all
       .sort((a, b) => b.date.localeCompare(a.date))
       .filter((f) => {
         const key = f.name.toLowerCase();
-        if (seen.has(key)) return false;
-        seen.add(key);
-        return true;
+        return seen.has(key) ? false : (seen.add(key), true);
       })
       .slice(0, 6);
     setRecentFoods(recent);
@@ -108,9 +103,10 @@ export default function Diet() {
   function handleDateNav(dir) {
     const d = new Date(date + 'T12:00:00');
     d.setDate(d.getDate() + dir);
-    const next = d.toISOString().split('T')[0];
-    if (next > todayStr()) return;
-    setDate(next);
+    const next = localDateStr(d);
+    if (!(next > localDateStr())) {
+      setDate(next);
+    }
   }
 
   async function fetchFoodResults(query) {
@@ -119,7 +115,9 @@ export default function Diet() {
     try {
       const res = await fetch(
         `https://api.nal.usda.gov/fdc/v1/foods/search?query=${encodeURIComponent(query)}&api_key=37iD5Faem85sXu7jxJsKNj0xnzRbw1ZSelpkkJAd&dataType=SR%20Legacy&pageSize=25&sortBy=score&sortOrder=desc`,
-        { signal: controller.signal }
+        {
+          signal: controller.signal,
+        }
       );
       clearTimeout(timeout);
       const data = await res.json();
@@ -143,7 +141,7 @@ export default function Diet() {
         .filter((f) => f.description && f.foodNutrients)
         .map((f) => {
           const get = (id) => {
-            const n = f.foodNutrients.find((n) => n.nutrientId === id);
+            const n = f.foodNutrients.find((n2) => n2.nutrientId === id);
             return n ? Math.round(n.value || 0) : 0;
           };
           return {
@@ -154,7 +152,12 @@ export default function Diet() {
             protein: get(1003),
             carbs: get(1005),
             fat: get(1004),
-            measures: [{ label: 'g', grams: 1 }],
+            measures: [
+              {
+                label: 'g',
+                grams: 1,
+              },
+            ],
             _score: scoreMatch(f.description, query),
           };
         })
@@ -167,29 +170,27 @@ export default function Diet() {
   }
 
   async function searchFood() {
-    if (!searchQuery.trim()) return;
-    setSearching(true);
-    setSearchResults([]);
-    setSearchError('');
-    try {
-      let results = await fetchFoodResults(searchQuery);
-      if (results.length === 0) {
-        results = await fetchFoodResults(searchQuery);
-      }
-      setSearchResults(results);
-    } catch (err) {
+    if (searchQuery.trim()) {
+      setSearching(true);
+      setSearchResults([]);
+      setSearchError('');
       try {
         const results = await fetchFoodResults(searchQuery);
         setSearchResults(results);
-      } catch (err2) {
-        if (err2.isRateLimit || err.isRateLimit) {
-          setSearchError('Search limit reached — wait a minute and try again.');
-        } else {
-          setSearchError('Search failed. Check your connection and try again.');
+      } catch (err) {
+        try {
+          const results = await fetchFoodResults(searchQuery);
+          setSearchResults(results);
+        } catch (err2) {
+          if (err2.isRateLimit || err.isRateLimit) {
+            setSearchError('Search limit reached — wait a minute and try again.');
+          } else {
+            setSearchError('Search failed. Check your connection and try again.');
+          }
         }
       }
+      setSearching(false);
     }
-    setSearching(false);
   }
 
   function clearSearch() {
@@ -201,35 +202,61 @@ export default function Diet() {
 
   async function fetchMeasures(fdcId) {
     try {
-      const res = await fetch(
-        `https://api.nal.usda.gov/fdc/v1/food/${fdcId}?api_key=37iD5Faem85sXu7jxJsKNj0xnzRbw1ZSelpkkJAd`
-      );
-      const data = await res.json();
+      const data = await (
+        await fetch(
+          `https://api.nal.usda.gov/fdc/v1/food/${fdcId}?api_key=37iD5Faem85sXu7jxJsKNj0xnzRbw1ZSelpkkJAd`
+        )
+      ).json();
       const measures = [];
       (data.foodPortions || []).forEach((p) => {
-        if (p.gramWeight && p.modifier)
-          measures.push({ label: `${p.amount} ${p.modifier}`, grams: p.gramWeight });
+        if (p.gramWeight && p.modifier) {
+          measures.push({
+            label: `${p.amount} ${p.modifier}`,
+            grams: p.gramWeight,
+          });
+        }
       });
-      measures.push({ label: 'g', grams: 1 });
+      measures.push({
+        label: 'g',
+        grams: 1,
+      });
       return measures;
     } catch {
-      return [{ label: 'g', grams: 1 }];
+      return [
+        {
+          label: 'g',
+          grams: 1,
+        },
+      ];
     }
   }
 
   async function selectSearchResult(food) {
-    setSelectedFood({ ...food, measures: [{ label: 'g', grams: 1 }] });
+    setSelectedFood({
+      ...food,
+      measures: [
+        {
+          label: 'g',
+          grams: 1,
+        },
+      ],
+    });
     setServingQty('1');
     setServingUnitIdx(0);
     setLoadingMeasures(true);
     const measures = await fetchMeasures(food.fdcId);
-    setSelectedFood((f) => ({ ...f, measures }));
+    setSelectedFood((f) => ({
+      ...f,
+      measures,
+    }));
     setLoadingMeasures(false);
   }
 
   async function logSelectedFood() {
     if (!selectedFood) return;
-    const measure = selectedFood.measures[parseInt(servingUnitIdx)] || { grams: 1 };
+    const measure = selectedFood.measures[parseInt(servingUnitIdx)] || {
+      grams: 1,
+    };
     const mult = ((parseFloat(servingQty) || 1) * measure.grams) / 100;
     const entry = {
       date,
@@ -249,28 +276,9 @@ export default function Diet() {
     setView('log');
   }
 
-  async function saveSelectedToLibrary() {
-    if (!selectedFood) return;
-    const isDup = library.some((i) => i.name.toLowerCase() === selectedFood.name.toLowerCase());
-    if (isDup) {
-      flashLibraryMsg('Already in library');
-      return;
-    }
-    await addToFoodLibrary({
-      name: selectedFood.name,
-      calories: selectedFood.calories,
-      protein: selectedFood.protein,
-      carbs: selectedFood.carbs,
-      fat: selectedFood.fat,
-    });
-    await loadLibrary();
-    flashLibraryMsg('Saved!');
-  }
-
   async function logAndSaveSelected() {
     if (!selectedFood) return;
-    const isDup = library.some((i) => i.name.toLowerCase() === selectedFood.name.toLowerCase());
-    if (!isDup) {
+    if (!library.some((i) => i.name.toLowerCase() === selectedFood.name.toLowerCase())) {
       await addToFoodLibrary({
         name: selectedFood.name,
         calories: selectedFood.calories,
@@ -304,9 +312,8 @@ export default function Diet() {
 
   async function saveManualToLibrary() {
     if (!manualName) return;
-    const isDup = library.some((i) => i.name.toLowerCase() === manualName.toLowerCase());
-    if (isDup) {
-      flashLibraryMsg('Already in library');
+    if (library.some((i) => i.name.toLowerCase() === manualName.toLowerCase())) {
+      showToast('Already in library', 'info');
       return;
     }
     await addToFoodLibrary({
@@ -317,13 +324,12 @@ export default function Diet() {
       fat: parseFloat(manualFat) || 0,
     });
     await loadLibrary();
-    flashLibraryMsg('Saved!');
+    showToast('Saved to library');
   }
 
   async function logAndSaveManual() {
     if (!manualName) return;
-    const isDup = library.some((i) => i.name.toLowerCase() === manualName.toLowerCase());
-    if (!isDup) {
+    if (!library.some((i) => i.name.toLowerCase() === manualName.toLowerCase())) {
       await addToFoodLibrary({
         name: manualName,
         calories: parseFloat(manualCals) || 0,
@@ -334,11 +340,6 @@ export default function Diet() {
       await loadLibrary();
     }
     await logManualFood();
-  }
-
-  function flashLibraryMsg(msg) {
-    setLibrarySavedMsg(msg);
-    setTimeout(() => setLibrarySavedMsg(''), 2000);
   }
 
   function resetManualForm() {
@@ -391,7 +392,9 @@ export default function Diet() {
   async function removeFood(id) {
     await deleteFoodLog(id);
     await loadFoods(date);
-    if (editingFoodId === id) setEditingFoodId(null);
+    if (editingFoodId === id) {
+      setEditingFoodId(null);
+    }
   }
 
   function toggleFoodEdit(food) {
@@ -424,13 +427,11 @@ export default function Diet() {
     setEditingFoodId(null);
     setEditFoodData({});
   }
-
   const totalCals = foods.reduce((s, f) => s + (f.calories || 0), 0);
   const totalProtein = foods.reduce((s, f) => s + (f.protein || 0), 0);
   const totalCarbs = foods.reduce((s, f) => s + (f.carbs || 0), 0);
   const totalFat = foods.reduce((s, f) => s + (f.fat || 0), 0);
-
-  const isToday = date === todayStr();
+  const isToday = date === localDateStr();
 
   return (
     <div className="page diet-page">
@@ -445,9 +446,12 @@ export default function Diet() {
           ›
         </button>
       </div>
-
-      {/* Daily totals */}
-      <div className="card compact" style={{ '--i': 0 }}>
+      <div
+        className="card compact"
+        style={{
+          '--i': 0,
+        }}
+      >
         <ProgressBar
           label="Calories"
           current={totalCals}
@@ -456,19 +460,32 @@ export default function Diet() {
           color="var(--accent)"
         />
         <div className="macro-row">
-          <span className="macro-pill" style={{ color: 'var(--protein)' }}>
+          <span
+            className="macro-pill"
+            style={{
+              color: 'var(--protein)',
+            }}
+          >
             P: {totalProtein}g
           </span>
-          <span className="macro-pill" style={{ color: 'var(--carbs)' }}>
+          <span
+            className="macro-pill"
+            style={{
+              color: 'var(--carbs)',
+            }}
+          >
             C: {totalCarbs}g
           </span>
-          <span className="macro-pill" style={{ color: 'var(--fat)' }}>
+          <span
+            className="macro-pill"
+            style={{
+              color: 'var(--fat)',
+            }}
+          >
             F: {totalFat}g
           </span>
         </div>
       </div>
-
-      {/* View tabs */}
       <div className="tab-row diet-tabs">
         <button
           className={`tab-btn ${view === 'log' ? 'active' : ''}`}
@@ -501,8 +518,6 @@ export default function Diet() {
           Water
         </button>
       </div>
-
-      {/* Log View */}
       {view === 'log' && (
         <div className="section">
           {foods.length > 0 ? (
@@ -511,7 +526,9 @@ export default function Diet() {
                 <div key={f.id} className={`log-item${editingFoodId === f.id ? ' editing' : ''}`}>
                   <div
                     className="log-item-content"
-                    style={{ cursor: 'pointer' }}
+                    style={{
+                      cursor: 'pointer',
+                    }}
                     onClick={() => toggleFoodEdit(f)}
                   >
                     <span className="log-exercise">
@@ -535,7 +552,12 @@ export default function Diet() {
                         <input
                           type="text"
                           value={editFoodData.name}
-                          onChange={(e) => setEditFoodData({ ...editFoodData, name: e.target.value })}
+                          onChange={(e) =>
+                            setEditFoodData({
+                              ...editFoodData,
+                              name: e.target.value,
+                            })
+                          }
                         />
                       </div>
                       <div className="macro-edit-grid">
@@ -547,7 +569,10 @@ export default function Diet() {
                             value={editFoodData.calories === 0 ? '' : String(editFoodData.calories)}
                             onChange={(e) => {
                               const val = e.target.value.replace(/\D/g, '');
-                              setEditFoodData({ ...editFoodData, calories: parseInt(val) || 0 });
+                              setEditFoodData({
+                                ...editFoodData,
+                                calories: parseInt(val) || 0,
+                              });
                             }}
                           />
                         </div>
@@ -559,7 +584,10 @@ export default function Diet() {
                             value={editFoodData.protein === 0 ? '' : String(editFoodData.protein)}
                             onChange={(e) => {
                               const val = e.target.value.replace(/\D/g, '');
-                              setEditFoodData({ ...editFoodData, protein: parseInt(val) || 0 });
+                              setEditFoodData({
+                                ...editFoodData,
+                                protein: parseInt(val) || 0,
+                              });
                             }}
                           />
                         </div>
@@ -571,7 +599,10 @@ export default function Diet() {
                             value={editFoodData.carbs === 0 ? '' : String(editFoodData.carbs)}
                             onChange={(e) => {
                               const val = e.target.value.replace(/\D/g, '');
-                              setEditFoodData({ ...editFoodData, carbs: parseInt(val) || 0 });
+                              setEditFoodData({
+                                ...editFoodData,
+                                carbs: parseInt(val) || 0,
+                              });
                             }}
                           />
                         </div>
@@ -583,7 +614,10 @@ export default function Diet() {
                             value={editFoodData.fat === 0 ? '' : String(editFoodData.fat)}
                             onChange={(e) => {
                               const val = e.target.value.replace(/\D/g, '');
-                              setEditFoodData({ ...editFoodData, fat: parseInt(val) || 0 });
+                              setEditFoodData({
+                                ...editFoodData,
+                                fat: parseInt(val) || 0,
+                              });
                             }}
                           />
                         </div>
@@ -592,7 +626,13 @@ export default function Diet() {
                         <button className="btn-primary" onClick={() => saveFoodEdit(f)}>
                           Save
                         </button>
-                        <button className="btn-secondary" onClick={() => { setEditingFoodId(null); setEditFoodData({}); }}>
+                        <button
+                          className="btn-secondary"
+                          onClick={() => {
+                            setEditingFoodId(null);
+                            setEditFoodData({});
+                          }}
+                        >
                           Cancel
                         </button>
                       </div>
@@ -603,18 +643,14 @@ export default function Diet() {
             </div>
           ) : (
             <div className="empty-state">
-              <DietIcon size={36} color="var(--text-dim)" />
               <span>Nothing logged yet</span>
               <span className="empty-state-hint">Search or add food to get started</span>
             </div>
           )}
         </div>
       )}
-
-      {/* Search View */}
       {view === 'search' && (
         <div className="section">
-          {/* Recent foods */}
           {recentFoods.length > 0 && !selectedFood && (
             <div className="recent-foods">
               {recentFoods.map((f, i) => (
@@ -624,7 +660,6 @@ export default function Diet() {
               ))}
             </div>
           )}
-
           <div className="search-bar">
             <input
               ref={searchInputRef}
@@ -640,16 +675,26 @@ export default function Diet() {
               </button>
             )}
             <button className="btn-primary" onClick={searchFood} disabled={searching}>
-              {searching ? '...' : 'Search'}
+              Search
             </button>
           </div>
-
           {searchError && (
-            <div className="empty-state" style={{ color: 'var(--danger)' }}>
+            <div
+              className="empty-state"
+              style={{
+                color: 'var(--danger)',
+              }}
+            >
               {searchError}
             </div>
           )}
-
+          {searching && (
+            <div className="log-list">
+              {[...Array(5)].map((empty, i) => (
+                <div key={i} className="skeleton-item" />
+              ))}
+            </div>
+          )}
           {selectedFood ? (
             <div className="form-card">
               <h3>{selectedFood.name}</h3>
@@ -657,9 +702,27 @@ export default function Diet() {
               <p className="text-muted">{selectedFood.servingUnit}</p>
               <div className="macro-row">
                 <span>{selectedFood.calories} cal</span>
-                <span style={{ color: 'var(--protein)' }}>P: {selectedFood.protein}g</span>
-                <span style={{ color: 'var(--carbs)' }}>C: {selectedFood.carbs}g</span>
-                <span style={{ color: 'var(--fat)' }}>F: {selectedFood.fat}g</span>
+                <span
+                  style={{
+                    color: 'var(--protein)',
+                  }}
+                >
+                  P: {selectedFood.protein}g
+                </span>
+                <span
+                  style={{
+                    color: 'var(--carbs)',
+                  }}
+                >
+                  C: {selectedFood.carbs}g
+                </span>
+                <span
+                  style={{
+                    color: 'var(--fat)',
+                  }}
+                >
+                  F: {selectedFood.fat}g
+                </span>
               </div>
               <div className="input-group">
                 <label>Serving</label>
@@ -680,16 +743,26 @@ export default function Diet() {
                       <option>Loading…</option>
                     ) : (
                       selectedFood.measures.map((m, i) => (
-                        <option key={i} value={i}>{m.label}</option>
+                        <option key={i} value={i}>
+                          {m.label}
+                        </option>
                       ))
                     )}
                   </select>
                 </div>
                 {(() => {
-                  const measure = selectedFood.measures[parseInt(servingUnitIdx)] || { grams: 1 };
+                  const measure = selectedFood.measures[parseInt(servingUnitIdx)] || {
+                    grams: 1,
+                  };
                   const mult = ((parseFloat(servingQty) || 1) * measure.grams) / 100;
                   return (
-                    <p className="text-muted" style={{ fontSize: 13, marginTop: 6 }}>
+                    <p
+                      className="text-muted"
+                      style={{
+                        fontSize: 13,
+                        marginTop: 6,
+                      }}
+                    >
                       → {Math.round(selectedFood.calories * mult)} cal · P:
                       {Math.round(selectedFood.protein * mult)}g · C:
                       {Math.round(selectedFood.carbs * mult)}g · F:
@@ -698,14 +771,9 @@ export default function Diet() {
                   );
                 })()}
               </div>
-              {librarySavedMsg && (
-                <p className="text-muted" style={{ fontSize: 13, marginBottom: 8 }}>
-                  {librarySavedMsg}
-                </p>
-              )}
               <div className="btn-row">
                 <button className="btn-primary" onClick={logAndSaveSelected}>
-                  Log &amp; Save
+                  {'Log & Save'}
                 </button>
                 <button className="btn-secondary" onClick={logSelectedFood}>
                   Just Log
@@ -718,7 +786,9 @@ export default function Diet() {
           ) : searchResults.length > 0 ? (
             <div
               className="log-list"
-              onScroll={() => searchInputRef.current?.blur()}
+              onScroll={() => {
+                return searchInputRef.current?.blur();
+              }}
             >
               {searchResults.map((r, i) => (
                 <div key={i} className="log-item clickable" onClick={() => selectSearchResult(r)}>
@@ -745,8 +815,6 @@ export default function Diet() {
           )}
         </div>
       )}
-
-      {/* Manual View */}
       {view === 'manual' && (
         <div className="section">
           <div className="form-card">
@@ -785,7 +853,12 @@ export default function Diet() {
               />
             </div>
             <div className="form-row">
-              <div className="input-group" style={{ flex: 1 }}>
+              <div
+                className="input-group"
+                style={{
+                  flex: 1,
+                }}
+              >
                 <label>Servings</label>
                 <input
                   type="number"
@@ -794,7 +867,12 @@ export default function Diet() {
                   onChange={(e) => setManualServings(e.target.value)}
                 />
               </div>
-              <div className="input-group" style={{ flex: 1 }}>
+              <div
+                className="input-group"
+                style={{
+                  flex: 1,
+                }}
+              >
                 <label>Unit (optional)</label>
                 <input
                   type="text"
@@ -804,14 +882,9 @@ export default function Diet() {
                 />
               </div>
             </div>
-            {librarySavedMsg && (
-              <p className="text-muted" style={{ fontSize: 13, marginBottom: 8 }}>
-                {librarySavedMsg}
-              </p>
-            )}
             <div className="btn-row">
               <button className="btn-primary" onClick={logAndSaveManual}>
-                Log &amp; Save
+                {'Log & Save'}
               </button>
               <button className="btn-secondary" onClick={logManualFood}>
                 Just Log
@@ -823,8 +896,6 @@ export default function Diet() {
           </div>
         </div>
       )}
-
-      {/* Water View */}
       {view === 'water' && (
         <div className="section">
           <div className="form-card">
@@ -839,18 +910,27 @@ export default function Diet() {
                     const val = e.target.value.replace(/\D/g, '');
                     updateWaterGoal(val || '0');
                   }}
-                  style={{ width: 80 }}
+                  style={{
+                    width: 80,
+                  }}
                 />
-                <span style={{ alignSelf: 'center', color: 'var(--text-muted)', fontSize: 14 }}>
+                <span
+                  style={{
+                    alignSelf: 'center',
+                    color: 'var(--text-muted)',
+                    fontSize: 14,
+                  }}
+                >
                   oz / day
                 </span>
               </div>
             </div>
           </div>
-
           <div
             className={`card ${waterOz >= goals.waterGoal && goals.waterGoal > 0 ? 'goal-met' : ''}`}
-            style={{ '--i': 0 }}
+            style={{
+              '--i': 0,
+            }}
           >
             <ProgressBar
               label="Water"
@@ -858,6 +938,7 @@ export default function Diet() {
               goal={goals.waterGoal}
               unit="oz"
               color="#4ab8d8"
+              clampAtGoal
             />
             {waterOz >= goals.waterGoal && goals.waterGoal > 0 && (
               <div className="goal-badge">
@@ -865,7 +946,6 @@ export default function Diet() {
               </div>
             )}
           </div>
-
           <div className="water-quick-add">
             {[8, 12, 16, 20].map((oz) => (
               <button key={oz} className="water-quick-btn" onClick={() => addWater(oz)}>
@@ -873,7 +953,6 @@ export default function Diet() {
               </button>
             ))}
           </div>
-
           <div className="form-card">
             <div className="input-group">
               <label>Custom Amount</label>
@@ -909,8 +988,6 @@ export default function Diet() {
           </div>
         </div>
       )}
-
-      {/* Library View */}
       {view === 'library' && (
         <div className="section">
           {library.length > 0 ? (

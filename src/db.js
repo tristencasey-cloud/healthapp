@@ -1,53 +1,47 @@
 import { openDB } from 'idb';
 
 const DB_NAME = 'healthapp';
+
 const DB_VERSION = 3;
 
 let dbPromise = null;
 
-export function getDB() {
+function getDB() {
   if (!dbPromise) {
     dbPromise = openDB(DB_NAME, DB_VERSION, {
       upgrade(db) {
-        // Workout logs: keyed by date string (YYYY-MM-DD)
         if (!db.objectStoreNames.contains('workoutLogs')) {
-          const workoutStore = db.createObjectStore('workoutLogs', { keyPath: 'date' });
-          workoutStore.createIndex('byDate', 'date');
+          db.createObjectStore('workoutLogs', {
+            keyPath: 'date',
+          }).createIndex('byDate', 'date');
         }
-
-        // Food logs: keyed by auto-increment, indexed by date
         if (!db.objectStoreNames.contains('foodLogs')) {
-          const foodStore = db.createObjectStore('foodLogs', {
+          db.createObjectStore('foodLogs', {
             keyPath: 'id',
             autoIncrement: true,
-          });
-          foodStore.createIndex('byDate', 'date');
+          }).createIndex('byDate', 'date');
         }
-
-        // Food library: personal saved foods
         if (!db.objectStoreNames.contains('foodLibrary')) {
-          const libStore = db.createObjectStore('foodLibrary', {
+          db.createObjectStore('foodLibrary', {
+            keyPath: 'id',
+            autoIncrement: true,
+          }).createIndex('byName', 'name');
+        }
+        if (!db.objectStoreNames.contains('bodyStats')) {
+          db.createObjectStore('bodyStats', {
+            keyPath: 'date',
+          }).createIndex('byDate', 'date');
+        }
+        if (!db.objectStoreNames.contains('waterLogs')) {
+          db.createObjectStore('waterLogs', {
+            keyPath: 'date',
+          }).createIndex('byDate', 'date');
+        }
+        if (!db.objectStoreNames.contains('workoutTemplates')) {
+          db.createObjectStore('workoutTemplates', {
             keyPath: 'id',
             autoIncrement: true,
           });
-          libStore.createIndex('byName', 'name');
-        }
-
-        // Body stats: keyed by date
-        if (!db.objectStoreNames.contains('bodyStats')) {
-          const statsStore = db.createObjectStore('bodyStats', { keyPath: 'date' });
-          statsStore.createIndex('byDate', 'date');
-        }
-
-        // Water logs: keyed by date
-        if (!db.objectStoreNames.contains('waterLogs')) {
-          const waterStore = db.createObjectStore('waterLogs', { keyPath: 'date' });
-          waterStore.createIndex('byDate', 'date');
-        }
-
-        // Workout templates
-        if (!db.objectStoreNames.contains('workoutTemplates')) {
-          db.createObjectStore('workoutTemplates', { keyPath: 'id', autoIncrement: true });
         }
       },
     });
@@ -55,16 +49,12 @@ export function getDB() {
   return dbPromise;
 }
 
-// ─── Workout Logs ───
-
 export async function getWorkoutLog(date) {
-  const db = await getDB();
-  return db.get('workoutLogs', date);
+  return (await getDB()).get('workoutLogs', date);
 }
 
 export async function saveWorkoutLog(log) {
-  const db = await getDB();
-  return db.put('workoutLogs', log);
+  return (await getDB()).put('workoutLogs', log);
 }
 
 export async function getWorkoutLogsRange(startDate, endDate) {
@@ -74,18 +64,18 @@ export async function getWorkoutLogsRange(startDate, endDate) {
 }
 
 export async function getAllWorkoutLogs() {
-  const db = await getDB();
-  return db.getAll('workoutLogs');
+  return (await getDB()).getAll('workoutLogs');
 }
 
 export async function getAllCardioTypes() {
-  const db = await getDB();
-  const allLogs = await db.getAll('workoutLogs');
+  const allLogs = await (await getDB()).getAll('workoutLogs');
   const types = new Set();
   allLogs.forEach((log) => {
     if (log.cardio) {
       log.cardio.forEach((c) => {
-        if (c.type && c.type.trim()) types.add(c.type.trim());
+        if (c.type && c.type.trim()) {
+          types.add(c.type.trim());
+        }
       });
     }
   });
@@ -93,8 +83,7 @@ export async function getAllCardioTypes() {
 }
 
 export async function getAllExerciseNames() {
-  const db = await getDB();
-  const allLogs = await db.getAll('workoutLogs');
+  const allLogs = await (await getDB()).getAll('workoutLogs');
   const names = new Set();
   allLogs.forEach((log) => {
     if (log.lifts) {
@@ -105,97 +94,79 @@ export async function getAllExerciseNames() {
 }
 
 export async function getExerciseHistory(exerciseName) {
-  const db = await getDB();
-  const allLogs = await db.getAll('workoutLogs');
+  const allLogs = await (await getDB()).getAll('workoutLogs');
   const history = [];
   allLogs.forEach((log) => {
     if (log.lifts) {
       const matching = log.lifts.filter(
-        (l) => l.exercise.toLowerCase() === exerciseName.toLowerCase()
+        (lift) => lift.exercise.toLowerCase() === exerciseName.toLowerCase()
       );
       if (matching.length > 0) {
-        history.push({ date: log.date, lifts: matching });
+        history.push({
+          date: log.date,
+          lifts: matching,
+        });
       }
     }
   });
   return history.sort((a, b) => b.date.localeCompare(a.date));
 }
 
-// ─── Workout Templates ───
-
 export async function getAllTemplates() {
-  const db = await getDB();
-  return db.getAll('workoutTemplates');
+  return (await getDB()).getAll('workoutTemplates');
 }
 
 export async function saveTemplate(template) {
   const db = await getDB();
-  if (template.id) {
-    return db.put('workoutTemplates', template);
-  }
+  if (template.id != null) return db.put('workoutTemplates', template);
   const { id: _id, ...rest } = template;
-  return db.add('workoutTemplates', { ...rest, createdDate: new Date().toISOString() });
+  return db.add('workoutTemplates', {
+    ...rest,
+    createdDate: new Date().toISOString(),
+  });
 }
 
 export async function deleteTemplate(id) {
-  const db = await getDB();
-  return db.delete('workoutTemplates', id);
+  return (await getDB()).delete('workoutTemplates', id);
 }
 
-// ─── Food Logs ───
-
 export async function getFoodLogsByDate(date) {
-  const db = await getDB();
-  return db.getAllFromIndex('foodLogs', 'byDate', date);
+  return (await getDB()).getAllFromIndex('foodLogs', 'byDate', date);
 }
 
 export async function addFoodLog(entry) {
-  const db = await getDB();
-  return db.add('foodLogs', entry);
+  return (await getDB()).add('foodLogs', entry);
 }
 
 export async function deleteFoodLog(id) {
-  const db = await getDB();
-  return db.delete('foodLogs', id);
+  return (await getDB()).delete('foodLogs', id);
 }
 
 export async function updateFoodLog(entry) {
-  const db = await getDB();
-  return db.put('foodLogs', entry);
+  return (await getDB()).put('foodLogs', entry);
 }
 
 export async function getAllFoodLogs() {
-  const db = await getDB();
-  return db.getAll('foodLogs');
+  return (await getDB()).getAll('foodLogs');
 }
 
-// ─── Food Library ───
-
 export async function getAllFoodLibrary() {
-  const db = await getDB();
-  return db.getAll('foodLibrary');
+  return (await getDB()).getAll('foodLibrary');
 }
 
 export async function addToFoodLibrary(food) {
-  const db = await getDB();
-  return db.add('foodLibrary', { ...food, createdDate: new Date().toISOString() });
+  return (await getDB()).add('foodLibrary', {
+    ...food,
+    createdDate: new Date().toISOString(),
+  });
 }
 
 export async function deleteFoodLibraryItem(id) {
-  const db = await getDB();
-  return db.delete('foodLibrary', id);
-}
-
-// ─── Body Stats ───
-
-export async function getBodyStat(date) {
-  const db = await getDB();
-  return db.get('bodyStats', date);
+  return (await getDB()).delete('foodLibrary', id);
 }
 
 export async function saveBodyStat(stat) {
-  const db = await getDB();
-  return db.put('bodyStats', stat);
+  return (await getDB()).put('bodyStats', stat);
 }
 
 export async function getBodyStatsRange(startDate, endDate) {
@@ -205,23 +176,53 @@ export async function getBodyStatsRange(startDate, endDate) {
 }
 
 export async function getAllBodyStats() {
-  const db = await getDB();
-  return db.getAll('bodyStats');
+  return (await getDB()).getAll('bodyStats');
 }
 
 export async function deleteBodyStat(date) {
-  const db = await getDB();
-  return db.delete('bodyStats', date);
+  return (await getDB()).delete('bodyStats', date);
 }
 
-// ─── Water Logs ───
-
 export async function getWaterLog(date) {
-  const db = await getDB();
-  return db.get('waterLogs', date);
+  return (await getDB()).get('waterLogs', date);
 }
 
 export async function saveWaterLog(log) {
-  const db = await getDB();
-  return db.put('waterLogs', log);
+  return (await getDB()).put('waterLogs', log);
+}
+
+export async function getAllWaterLogs() {
+  return (await getDB()).getAll('waterLogs');
+}
+
+export async function importAllData({
+  workoutLogs,
+  foodLogs,
+  foodLibrary,
+  bodyStats,
+  waterLogs,
+  templates,
+}) {
+  const tx = (await getDB()).transaction(
+    ['workoutLogs', 'foodLogs', 'foodLibrary', 'bodyStats', 'waterLogs', 'workoutTemplates'],
+    'readwrite'
+  );
+  await Promise.all([
+    tx.objectStore('workoutLogs').clear(),
+    tx.objectStore('foodLogs').clear(),
+    tx.objectStore('foodLibrary').clear(),
+    tx.objectStore('bodyStats').clear(),
+    tx.objectStore('waterLogs').clear(),
+    tx.objectStore('workoutTemplates').clear(),
+  ]);
+  const writes = [
+    ...workoutLogs.map((row) => tx.objectStore('workoutLogs').put(row)),
+    ...foodLogs.map((row) => tx.objectStore('foodLogs').put(row)),
+    ...foodLibrary.map((row) => tx.objectStore('foodLibrary').put(row)),
+    ...bodyStats.map((row) => tx.objectStore('bodyStats').put(row)),
+    ...waterLogs.map((row) => tx.objectStore('waterLogs').put(row)),
+    ...templates.map((row) => tx.objectStore('workoutTemplates').put(row)),
+  ];
+  await Promise.all(writes);
+  await tx.done;
 }

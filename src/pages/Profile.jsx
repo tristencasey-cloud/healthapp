@@ -1,26 +1,65 @@
-import { useEffect, useState } from 'react';
-import { getProfile, saveProfile, getGoals, saveGoals, getSettings, saveSettings } from '../storage';
-import { calculateTDEE, calculateMacros } from '../utils/tdee';
-import { saveBodyStat, getAllBodyStats, deleteBodyStat } from '../db';
-import { todayStr, localDateStr, formatDate, compressImage } from '../utils/helpers';
+import { useCallback, useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
+import Cropper from 'react-easy-crop';
+import { showToast } from '../components/Toast';
 import Sparkline from '../components/Sparkline';
+import {
+  getAllWorkoutLogs,
+  getAllFoodLogs,
+  getAllFoodLibrary,
+  getAllWaterLogs,
+  getAllTemplates,
+  importAllData,
+  getAllBodyStats,
+  saveBodyStat,
+  deleteBodyStat,
+} from '../db';
+import {
+  getProfile,
+  getGoals,
+  getSettings,
+  getProfilePhoto,
+  getLastExportDate,
+  saveProfilePhoto,
+  markExported,
+  saveProfile,
+  saveGoals,
+  saveSettings,
+  removeProfilePhoto,
+} from '../storage';
+import { localDateStr, compressImage, formatDate } from '../utils/helpers';
+import { calculateTDEE, calculateMacros } from '../utils/tdee';
 
 const SPLITS = {
-  none:        { label: 'No Split',           days: [] },
-  ppl:         { label: 'Push / Pull / Legs', days: ['Push', 'Pull', 'Legs'] },
-  upper_lower: { label: 'Upper / Lower',       days: ['Upper', 'Lower'] },
-  bro:         { label: 'Bro Split',           days: ['Chest', 'Back', 'Shoulders', 'Arms', 'Legs'] },
+  none: {
+    label: 'No Split',
+    days: [],
+  },
+  ppl: {
+    label: 'Push / Pull / Legs',
+    days: ['Push', 'Pull', 'Legs'],
+  },
+  upper_lower: {
+    label: 'Upper / Lower',
+    days: ['Upper', 'Lower'],
+  },
+  bro: {
+    label: 'Bro Split',
+    days: ['Chest', 'Back', 'Shoulders', 'Arms', 'Legs'],
+  },
 };
 
-const ACCENT_COLORS = [
-  '#e8734a', // Orange (default)
-  '#4a8fe8', // Blue
-  '#9b6dff', // Purple
-  '#52b788', // Green
-  '#e84a6f', // Red
-  '#38c9d4', // Teal
-  '#f0b429', // Gold
-  '#e879c0', // Pink
+const ACCENT_PRESETS = [
+  '#F97316',
+  '#3B82F6',
+  '#8B5CF6',
+  '#10B981',
+  '#F43F5E',
+  '#06B6D4',
+  '#EC4899',
+  '#F59E0B',
+  '#84CC16',
+  '#6366F1',
 ];
 
 export default function Profile({ onClose, onAccentChange }) {
@@ -34,8 +73,205 @@ export default function Profile({ onClose, onAccentChange }) {
   const [bodyStats, setBodyStats] = useState([]);
   const [photos, setPhotos] = useState([]);
   const [photoViewer, setPhotoViewer] = useState(null);
-  const [saved, setSaved] = useState(false);
   const [showAllWeights, setShowAllWeights] = useState(false);
+  const [hexInput, setHexInput] = useState((settings.accentColor || '#e8734a').replace('#', ''));
+  const [profilePhoto, setProfilePhoto] = useState(() => getProfilePhoto());
+  const [importStatus, setImportStatus] = useState('idle');
+  const [pendingImport, setPendingImport] = useState(null);
+  const [lastExport, setLastExport] = useState(() => getLastExportDate());
+
+  function getBackupStatus() {
+    if (!lastExport)
+      return {
+        label: 'Never backed up',
+        days: null,
+        overdue: true,
+      };
+    const days = Math.floor((Date.now() - new Date(lastExport).getTime()) / 86400000);
+    return days === 0
+      ? {
+          label: 'Backed up today',
+          days: 0,
+          overdue: false,
+        }
+      : days === 1
+        ? {
+            label: 'Backed up yesterday',
+            days: 1,
+            overdue: false,
+          }
+        : days < 30
+          ? {
+              label: `Backed up ${days} days ago`,
+              days,
+              overdue: false,
+            }
+          : days < 60
+            ? {
+                label: `Backed up ${days} days ago`,
+                days,
+                overdue: true,
+              }
+            : {
+                label: `Backed up ${Math.floor(days / 30)} months ago`,
+                days,
+                overdue: true,
+              };
+  }
+  const [showCrop, setShowCrop] = useState(false);
+  const [cropSrc, setCropSrc] = useState(null);
+  const [crop, setCrop] = useState({
+    x: 0,
+    y: 0,
+  });
+  const [zoom, setZoom] = useState(1);
+  const [croppedAreaPixels, setCroppedAreaPixels] = useState(null);
+  const onCropComplete = useCallback((area, areaPixels) => setCroppedAreaPixels(areaPixels), []);
+
+  async function cropToSquare(src, area) {
+    const img = new Image();
+    img.src = src;
+    await new Promise((resolve) => {
+      img.onload = resolve;
+    });
+    const canvas = document.createElement('canvas');
+    const size = Math.min(area.width, area.height);
+    canvas.width = size;
+    canvas.height = size;
+    canvas.getContext('2d').drawImage(img, area.x, area.y, size, size, 0, 0, size, size);
+    return canvas.toDataURL('image/jpeg', 0.75);
+  }
+
+  async function saveCrop() {
+    if (!croppedAreaPixels || !cropSrc) return;
+    const cropped = await cropToSquare(cropSrc, croppedAreaPixels);
+    saveProfilePhoto(cropped);
+    setProfilePhoto(cropped);
+    setShowCrop(false);
+    setCropSrc(null);
+  }
+
+  function openCrop() {
+    setCropSrc(profilePhoto);
+    setCrop({
+      x: 0,
+      y: 0,
+    });
+    setZoom(1);
+    setShowCrop(true);
+  }
+
+  async function exportData() {
+    const [workoutLogs, foodLogs, foodLibrary, allBodyStats, waterLogs, templates] =
+      await Promise.all([
+        getAllWorkoutLogs(),
+        getAllFoodLogs(),
+        getAllFoodLibrary(),
+        getAllWaterLogs(),
+        getAllTemplates(),
+      ]);
+    const backup = {
+      version: 1,
+      exportedAt: new Date().toISOString(),
+      indexedDB: {
+        workoutLogs,
+        foodLogs,
+        foodLibrary,
+        bodyStats: allBodyStats,
+        waterLogs,
+        templates,
+      },
+      localStorage: {
+        profile: getProfile(),
+        goals: getGoals(),
+        settings: getSettings(),
+        profilePhoto: getProfilePhoto(),
+      },
+    };
+    const blob = new Blob([JSON.stringify(backup)], {
+      type: 'application/json',
+    });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `healthapp-backup-${localDateStr()}.json`;
+    link.click();
+    URL.revokeObjectURL(url);
+    markExported();
+    setLastExport(new Date().toISOString());
+  }
+
+  async function handleImportFile(file) {
+    if (file) {
+      setPendingImport(file);
+    }
+  }
+
+  async function confirmImport() {
+    const file = pendingImport;
+    setPendingImport(null);
+    setImportStatus('loading');
+    try {
+      const text = await file.text();
+      const backup = JSON.parse(text);
+      if (backup.version !== 1 || !backup.indexedDB || !backup.localStorage) {
+        throw new Error('Invalid backup file');
+      }
+      const {
+        workoutLogs = [],
+        foodLogs = [],
+        foodLibrary = [],
+        bodyStats: importedBodyStats = [],
+        waterLogs = [],
+        templates = [],
+      } = backup.indexedDB;
+      await importAllData({
+        workoutLogs,
+        foodLogs,
+        foodLibrary,
+        bodyStats: importedBodyStats,
+        waterLogs,
+        templates,
+      });
+      saveProfile(backup.localStorage.profile || {});
+      saveGoals(backup.localStorage.goals || {});
+      saveSettings(backup.localStorage.settings || {});
+      if (backup.localStorage.profilePhoto) {
+        saveProfilePhoto(backup.localStorage.profilePhoto);
+        setProfilePhoto(backup.localStorage.profilePhoto);
+      } else {
+        removeProfilePhoto();
+        setProfilePhoto(null);
+      }
+      setImportStatus('idle');
+      showToast('Import successful');
+    } catch {
+      setImportStatus('idle');
+      showToast('Invalid or corrupted backup file', 'error');
+    }
+  }
+
+  function handleAccentChange(hex) {
+    const color = hex.startsWith('#') ? hex : `#${hex}`;
+    const updated = {
+      ...settings,
+      accentColor: color,
+    };
+    setSettings(updated);
+    saveSettings(updated);
+    onAccentChange?.(color);
+    setHexInput(color.replace('#', ''));
+  }
+
+  function commitHexInput() {
+    const raw = hexInput.trim();
+    const hex = raw.startsWith('#') ? raw : `#${raw}`;
+    if (/^#[0-9a-fA-F]{6}$/.test(hex)) {
+      handleAccentChange(hex);
+    } else {
+      setHexInput((settings.accentColor || '#e8734a').replace('#', ''));
+    }
+  }
 
   useEffect(() => {
     loadBodyStats();
@@ -54,13 +290,19 @@ export default function Profile({ onClose, onAccentChange }) {
   }
 
   function updateProfile(key, value) {
-    const updated = { ...profile, [key]: value };
+    const updated = {
+      ...profile,
+      [key]: value,
+    };
     setProfile(updated);
     saveProfile(updated);
   }
 
   function updateGoals(key, value) {
-    const updated = { ...goals, [key]: value };
+    const updated = {
+      ...goals,
+      [key]: value,
+    };
     setGoals(updated);
     saveGoals(updated);
   }
@@ -82,15 +324,22 @@ export default function Profile({ onClose, onAccentChange }) {
   }
 
   function switchToManual() {
-    const updated = { ...goals, mode: 'manual' };
+    const updated = {
+      ...goals,
+      mode: 'manual',
+    };
     setGoals(updated);
     saveGoals(updated);
   }
 
   async function logBodyWeight() {
     if (!bodyWeight || !logDate) return;
-    const existing = bodyStats.find((s) => s.date === logDate) || { date: logDate };
-    const updated = { ...existing, weight: parseFloat(bodyWeight) };
+    const updated = {
+      ...(bodyStats.find((s) => s.date === logDate) || {
+        date: logDate,
+      }),
+      weight: parseFloat(bodyWeight),
+    };
     await saveBodyStat(updated);
     setBodyWeight('');
     setLogDate(localDateStr());
@@ -100,26 +349,34 @@ export default function Profile({ onClose, onAccentChange }) {
 
   async function handlePhotoUpload(e) {
     const file = e.target.files?.[0];
-    if (!file) return;
-    const compressed = await compressImage(file, 400, 0.6);
-    const today = todayStr();
-    const existing = bodyStats.find((s) => s.date === today) || { date: today };
-    const updated = { ...existing, photo: compressed };
-    await saveBodyStat(updated);
-    await loadBodyStats();
-    flashSaved();
-    e.target.value = '';
+    if (file) {
+      try {
+        const compressed = await compressImage(file, 400, 0.6);
+        const today = localDateStr();
+        const updated = {
+          ...(bodyStats.find((s) => s.date === today) || {
+            date: today,
+          }),
+          photo: compressed,
+        };
+        await saveBodyStat(updated);
+        await loadBodyStats();
+        flashSaved();
+      } catch {}
+      e.target.value = '';
+    }
   }
 
   function flashSaved() {
-    setSaved(true);
-    setTimeout(() => setSaved(false), 1500);
+    showToast('Saved');
   }
-
   const weightData = bodyStats
     .filter((s) => s.weight)
     .sort((a, b) => a.date.localeCompare(b.date))
-    .map((s) => ({ date: s.date, value: s.weight }));
+    .map((s) => ({
+      date: s.date,
+      value: s.weight,
+    }));
 
   return (
     <div className="page profile-page">
@@ -129,9 +386,6 @@ export default function Profile({ onClose, onAccentChange }) {
           ×
         </button>
       </div>
-
-      {saved && <div className="toast">Saved</div>}
-
       <div className="tab-row">
         <button
           className={`tab-btn ${section === 'profile' ? 'active' : ''}`}
@@ -155,11 +409,9 @@ export default function Profile({ onClose, onAccentChange }) {
           className={`tab-btn ${section === 'customize' ? 'active' : ''}`}
           onClick={() => setSection('customize')}
         >
-          Style
+          Customization
         </button>
       </div>
-
-      {/* Profile Section */}
       {section === 'profile' && (
         <div className="section">
           <div className="form-card">
@@ -171,7 +423,6 @@ export default function Profile({ onClose, onAccentChange }) {
                 onChange={(e) => updateProfile('age', parseInt(e.target.value) || null)}
               />
             </div>
-
             <div className="input-group">
               <label>Sex</label>
               <select value={profile.sex} onChange={(e) => updateProfile('sex', e.target.value)}>
@@ -179,7 +430,6 @@ export default function Profile({ onClose, onAccentChange }) {
                 <option value="female">Female</option>
               </select>
             </div>
-
             <div className="input-group">
               <label>Height</label>
               <div className="form-row">
@@ -197,7 +447,6 @@ export default function Profile({ onClose, onAccentChange }) {
                 />
               </div>
             </div>
-
             <div className="input-group">
               <label>Starting Weight (lbs)</label>
               <input
@@ -206,7 +455,6 @@ export default function Profile({ onClose, onAccentChange }) {
                 onChange={(e) => updateProfile('weight', parseFloat(e.target.value) || null)}
               />
             </div>
-
             <div className="input-group">
               <label>Weight Goal</label>
               <select
@@ -218,7 +466,6 @@ export default function Profile({ onClose, onAccentChange }) {
                 <option value="gain">Gain Weight</option>
               </select>
             </div>
-
             <div className="input-group">
               <label>Activity Level</label>
               <select
@@ -231,7 +478,6 @@ export default function Profile({ onClose, onAccentChange }) {
                 <option value="very_active">Very Active</option>
               </select>
             </div>
-
             {tdee && (
               <div className="tdee-result">
                 <span>Estimated TDEE</span>
@@ -241,8 +487,6 @@ export default function Profile({ onClose, onAccentChange }) {
           </div>
         </div>
       )}
-
-      {/* Goals Section */}
       {section === 'goals' && (
         <div className="section">
           <div className="form-card">
@@ -261,13 +505,16 @@ export default function Profile({ onClose, onAccentChange }) {
                 Manual
               </button>
             </div>
-
             {goals.mode === 'auto' && (
-              <p className="text-muted" style={{ marginBottom: 12 }}>
+              <p
+                className="text-muted"
+                style={{
+                  marginBottom: 12,
+                }}
+              >
                 Goals calculated from your profile. Edit profile to recalculate.
               </p>
             )}
-
             <div className="input-group">
               <label>Daily Calories</label>
               <input
@@ -281,7 +528,6 @@ export default function Profile({ onClose, onAccentChange }) {
                 disabled={goals.mode === 'auto'}
               />
             </div>
-
             <div className="input-group">
               <label>Protein (g)</label>
               <input
@@ -295,7 +541,6 @@ export default function Profile({ onClose, onAccentChange }) {
                 disabled={goals.mode === 'auto'}
               />
             </div>
-
             <div className="input-group">
               <label>Carbs (g)</label>
               <input
@@ -309,7 +554,6 @@ export default function Profile({ onClose, onAccentChange }) {
                 disabled={goals.mode === 'auto'}
               />
             </div>
-
             <div className="input-group">
               <label>Fat (g)</label>
               <input
@@ -323,7 +567,6 @@ export default function Profile({ onClose, onAccentChange }) {
                 disabled={goals.mode === 'auto'}
               />
             </div>
-
             <div className="input-group">
               <label>Workouts Per Week</label>
               <input
@@ -336,27 +579,29 @@ export default function Profile({ onClose, onAccentChange }) {
                 }}
               />
             </div>
-
             <div className="input-group">
               <label>Workout Split</label>
               <select
                 value={settings.split}
                 onChange={(e) => {
-                  const updated = { ...settings, split: e.target.value };
+                  const updated = {
+                    ...settings,
+                    split: e.target.value,
+                  };
                   setSettings(updated);
                   saveSettings(updated);
                 }}
               >
                 {Object.entries(SPLITS).map(([key, { label }]) => (
-                  <option key={key} value={key}>{label}</option>
+                  <option key={key} value={key}>
+                    {label}
+                  </option>
                 ))}
               </select>
             </div>
           </div>
         </div>
       )}
-
-      {/* Body Section */}
       {section === 'body' && (
         <div className="section">
           <div className="form-card">
@@ -378,22 +623,39 @@ export default function Profile({ onClose, onAccentChange }) {
                 placeholder="Weight (lbs)"
                 value={bodyWeight}
                 onChange={(e) => setBodyWeight(e.target.value)}
-                style={{ fontSize: '22px', fontWeight: 600, color: '#ede9e0', WebkitTextFillColor: '#ede9e0', padding: '14px 16px', textAlign: 'center' }}
+                style={{
+                  fontSize: '22px',
+                  fontWeight: 600,
+                  color: '#ede9e0',
+                  WebkitTextFillColor: '#ede9e0',
+                  padding: '14px 16px',
+                  textAlign: 'center',
+                }}
               />
               <button className="btn-primary" onClick={logBodyWeight}>
                 Log
               </button>
             </div>
           </div>
-
-          <div className="card" style={{ '--i': 1 }}>
+          <div
+            className="card"
+            style={{
+              '--i': 1,
+            }}
+          >
             <h3 className="card-title">Weight History</h3>
             <Sparkline
               data={(() => {
                 if (!profile.weight || weightData.length === 0) return weightData;
                 const d = new Date(weightData[0].date + 'T12:00:00');
                 d.setDate(d.getDate() - 1);
-                return [{ date: localDateStr(d), value: profile.weight }, ...weightData];
+                return [
+                  {
+                    date: localDateStr(d),
+                    value: profile.weight,
+                  },
+                  ...weightData,
+                ];
               })()}
               width={300}
               height={80}
@@ -422,7 +684,10 @@ export default function Profile({ onClose, onAccentChange }) {
                 {weightData.length > 5 && (
                   <button
                     className="btn-small"
-                    style={{ marginTop: 10, width: '100%' }}
+                    style={{
+                      marginTop: 10,
+                      width: '100%',
+                    }}
                     onClick={() => setShowAllWeights(!showAllWeights)}
                   >
                     {showAllWeights ? 'Show less' : `Show all (${weightData.length})`}
@@ -431,8 +696,12 @@ export default function Profile({ onClose, onAccentChange }) {
               </div>
             )}
           </div>
-
-          <div className="card" style={{ '--i': 2 }}>
+          <div
+            className="card"
+            style={{
+              '--i': 2,
+            }}
+          >
             <h3 className="card-title">Progress Photos</h3>
             <label className="btn-secondary photo-upload-btn">
               + Add Photo
@@ -441,10 +710,11 @@ export default function Profile({ onClose, onAccentChange }) {
                 accept="image/*"
                 capture="environment"
                 onChange={handlePhotoUpload}
-                style={{ display: 'none' }}
+                style={{
+                  display: 'none',
+                }}
               />
             </label>
-
             {photos.length > 0 ? (
               <div className="photo-grid">
                 {[...photos]
@@ -460,7 +730,6 @@ export default function Profile({ onClose, onAccentChange }) {
               <div className="empty-state">No progress photos yet</div>
             )}
           </div>
-
           {photoViewer && (
             <div className="modal-overlay" onClick={() => setPhotoViewer(null)}>
               <div className="modal-content" onClick={(e) => e.stopPropagation()}>
@@ -475,27 +744,199 @@ export default function Profile({ onClose, onAccentChange }) {
           )}
         </div>
       )}
-
-      {/* Customization Section */}
       {section === 'customize' && (
         <div className="section">
           <div className="form-card">
             <h3 className="card-title">Accent Color</h3>
+            <div
+              className="color-preview-strip"
+              style={{
+                background: settings.accentColor || '#e8734a',
+              }}
+            >
+              <span className="color-preview-label">Tap to pick custom color</span>
+              <input
+                type="color"
+                value={settings.accentColor || '#e8734a'}
+                onChange={(e) => handleAccentChange(e.target.value)}
+                className="color-preview-input"
+              />
+            </div>
+            <div className="hex-input-row">
+              <span className="hex-hash">#</span>
+              <input
+                type="text"
+                className="hex-input"
+                value={hexInput.toUpperCase()}
+                onChange={(e) =>
+                  setHexInput(e.target.value.replace(/[^0-9a-fA-F]/g, '').slice(0, 6))
+                }
+                onBlur={commitHexInput}
+                onKeyDown={(e) => e.key === 'Enter' && commitHexInput()}
+                placeholder="E8734A"
+                spellCheck={false}
+                autoCapitalize="none"
+                autoCorrect="off"
+              />
+            </div>
+            <span className="color-presets-label">Presets</span>
             <div className="color-swatch-grid">
-              {ACCENT_COLORS.map((color) => (
+              {ACCENT_PRESETS.map((color) => (
                 <button
                   key={color}
                   className={`color-swatch ${settings.accentColor === color ? 'active' : ''}`}
-                  style={{ background: color }}
-                  onClick={() => {
-                    const updated = { ...settings, accentColor: color };
-                    setSettings(updated);
-                    saveSettings(updated);
-                    onAccentChange?.(color);
+                  style={{
+                    background: color,
                   }}
+                  onClick={() => handleAccentChange(color)}
                 />
               ))}
             </div>
+          </div>
+          <div
+            className="form-card"
+            style={{
+              marginTop: 16,
+            }}
+          >
+            <h3 className="card-title">Profile Photo</h3>
+            <div className="pfp-section">
+              <div className="pfp-circle-wrap">
+                {profilePhoto ? (
+                  <img src={profilePhoto} className="pfp-circle" alt="Profile" />
+                ) : (
+                  <div className="pfp-circle pfp-placeholder" />
+                )}
+              </div>
+              <div className="pfp-actions">
+                <label className="pfp-btn pfp-btn-primary">
+                  {profilePhoto ? 'Change Photo' : 'Upload Photo'}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    style={{
+                      display: 'none',
+                    }}
+                    onChange={async (e) => {
+                      const file = e.target.files?.[0];
+                      if (!file) return;
+                      const compressed = await compressImage(file, 400, 0.85);
+                      saveProfilePhoto(compressed);
+                      setProfilePhoto(compressed);
+                    }}
+                  />
+                </label>
+                {profilePhoto && (
+                  <button className="pfp-btn" onClick={openCrop}>
+                    Crop
+                  </button>
+                )}
+                {profilePhoto && (
+                  <button
+                    className="pfp-btn pfp-btn-danger"
+                    onClick={() => {
+                      removeProfilePhoto();
+                      setProfilePhoto(null);
+                    }}
+                  >
+                    Remove
+                  </button>
+                )}
+              </div>
+            </div>
+          </div>
+          {showCrop &&
+            createPortal(
+              <div className="crop-overlay">
+                <div className="crop-area">
+                  <Cropper
+                    image={cropSrc}
+                    crop={crop}
+                    zoom={zoom}
+                    aspect={1}
+                    cropShape="round"
+                    showGrid={false}
+                    onCropChange={setCrop}
+                    onZoomChange={setZoom}
+                    onCropComplete={onCropComplete}
+                  />
+                </div>
+                <div className="crop-actions">
+                  <button className="btn-primary" onClick={saveCrop}>
+                    {'Crop & Save'}
+                  </button>
+                  <button
+                    className="btn-secondary"
+                    onClick={() => {
+                      setShowCrop(false);
+                      setCropSrc(null);
+                    }}
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>,
+              document.body
+            )}
+          <div
+            className="form-card"
+            style={{
+              marginTop: 16,
+            }}
+          >
+            <h3 className="card-title">Data</h3>
+            <p className="data-card-hint">
+              Export saves everything — workouts, food logs, body stats, settings, and photos — to a
+              JSON file in your Downloads folder.
+            </p>
+            {(() => {
+              const { label, overdue } = getBackupStatus();
+              return (
+                <div className={`backup-status ${overdue ? 'overdue' : 'ok'}`}>
+                  <span className="backup-status-label">{label}</span>
+                  {overdue && (
+                    <span className="backup-status-hint">We recommend backing up once a month</span>
+                  )}
+                </div>
+              );
+            })()}
+            <button className="btn-primary" onClick={exportData}>
+              Export Data
+            </button>
+            <div className="data-divider" />
+            {pendingImport ? (
+              <div className="import-confirm-panel">
+                <p className="import-confirm-msg">
+                  This will overwrite <strong>all</strong> current data. This cannot be undone.
+                </p>
+                <div className="import-confirm-actions">
+                  <button className="btn-danger" onClick={confirmImport}>
+                    Confirm Import
+                  </button>
+                  <button className="btn-secondary" onClick={() => setPendingImport(null)}>
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <label
+                className={`btn-secondary data-import-label${importStatus === 'loading' ? ' disabled' : ''}`}
+              >
+                {importStatus === 'loading' ? 'Importing…' : 'Import Data'}
+                <input
+                  type="file"
+                  accept=".json"
+                  style={{
+                    display: 'none',
+                  }}
+                  disabled={importStatus === 'loading'}
+                  onChange={(e) => {
+                    handleImportFile(e.target.files?.[0]);
+                    e.target.value = '';
+                  }}
+                />
+              </label>
+            )}
           </div>
         </div>
       )}

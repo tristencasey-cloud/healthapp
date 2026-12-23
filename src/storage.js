@@ -17,8 +17,6 @@ function setJSON(key, value) {
   localStorage.setItem(key, JSON.stringify(value));
 }
 
-// ─── User Profile ───
-
 const DEFAULT_PROFILE = {
   age: null,
   sex: 'male',
@@ -29,14 +27,15 @@ const DEFAULT_PROFILE = {
 };
 
 export function getProfile() {
-  return getJSON(KEYS.PROFILE, DEFAULT_PROFILE);
+  return {
+    ...DEFAULT_PROFILE,
+    ...getJSON(KEYS.PROFILE, {}),
+  };
 }
 
 export function saveProfile(profile) {
   setJSON(KEYS.PROFILE, profile);
 }
-
-// ─── User Goals ───
 
 const DEFAULT_GOALS = {
   calories: 2000,
@@ -45,28 +44,52 @@ const DEFAULT_GOALS = {
   fat: 65,
   workoutsPerWeek: 4,
   waterGoal: 64,
-  mode: 'manual', // 'manual' or 'auto'
-  weightGoal: 'maintain', // 'lose' | 'maintain' | 'gain'
+  mode: 'manual',
+  weightGoal: 'maintain',
 };
 
 export function getGoals() {
-  return getJSON(KEYS.GOALS, DEFAULT_GOALS);
+  return {
+    ...DEFAULT_GOALS,
+    ...getJSON(KEYS.GOALS, {}),
+  };
 }
 
 export function saveGoals(goals) {
   setJSON(KEYS.GOALS, goals);
 }
 
-// ─── App Settings ───
+export function getProfilePhoto() {
+  return localStorage.getItem('profilePhoto') || null;
+}
+
+export function saveProfilePhoto(dataUrl) {
+  localStorage.setItem('profilePhoto', dataUrl);
+}
+
+export function removeProfilePhoto() {
+  localStorage.removeItem('profilePhoto');
+}
+
+export function getLastExportDate() {
+  return localStorage.getItem('lastExportDate') || null;
+}
+
+export function markExported() {
+  localStorage.setItem('lastExportDate', new Date().toISOString());
+}
 
 const DEFAULT_SETTINGS = {
   theme: 'dark',
-  split: 'none', // 'none' | 'ppl' | 'upper_lower' | 'bro'
+  split: 'none',
   accentColor: '#e8734a',
 };
 
 export function getSettings() {
-  return getJSON(KEYS.SETTINGS, DEFAULT_SETTINGS);
+  return {
+    ...DEFAULT_SETTINGS,
+    ...getJSON(KEYS.SETTINGS, {}),
+  };
 }
 
 export function saveSettings(settings) {

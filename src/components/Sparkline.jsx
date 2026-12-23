@@ -2,36 +2,33 @@ import { useId } from 'react';
 
 export default function Sparkline({ data, width = 280, height = 60, color = 'var(--accent)' }) {
   const gradientId = useId();
-
-  if (!data || data.length < 2) {
+  if (!data || data.length < 2)
     return (
-      <div className="sparkline-empty" style={{ height }}>
+      <div
+        className="sparkline-empty"
+        style={{
+          height,
+        }}
+      >
         <span>Not enough data yet</span>
       </div>
     );
-  }
-
   const values = data.map((d) => d.value);
   const min = Math.min(...values);
-  const max = Math.max(...values);
-  const range = max - min || 1;
-
+  const range = Math.max(...values) - min || 1;
   const padding = 4;
   const chartW = width - padding * 2;
   const chartH = height - padding * 2;
-
-  const points = values.map((v, i) => {
-    const x = padding + (i / (values.length - 1)) * chartW;
-    const y = padding + chartH - ((v - min) / range) * chartH;
-    return `${x},${y}`;
-  });
-
-  const pathD = `M ${points.join(' L ')}`;
-
+  const pathD = `M ${values
+    .map((v, i) => {
+      const x = padding + (i / (values.length - 1)) * chartW;
+      const y = padding + chartH - ((v - min) / range) * chartH;
+      return `${x},${y}`;
+    })
+    .join(' L ')}`;
   const firstX = padding;
   const lastX = padding + chartW;
   const fillD = `${pathD} L ${lastX},${height - padding} L ${firstX},${height - padding} Z`;
-
   return (
     <svg
       width="100%"
