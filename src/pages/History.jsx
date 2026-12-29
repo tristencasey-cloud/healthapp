@@ -30,8 +30,6 @@ export default function History({ onClose }) {
   const goals = useMemo(() => getGoals(), []);
 
   useEffect(() => {
-    // Opened from a card partway down the Overview page
-    window.scrollTo(0, 0);
     getAllFoodLogs().then((logs) => setTotals(dailyTotals(logs)));
   }, []);
 

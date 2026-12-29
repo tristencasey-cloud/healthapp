@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { SettingsIcon } from './components/icons';
 import BottomNav from './components/BottomNav';
 import { ToastContainer } from './components/Toast';
@@ -106,6 +106,11 @@ export default function App() {
       : showHistory
         ? `history-${pageKey}`
         : null;
+
+  // These open from partway down a page, so start them at the top
+  useLayoutEffect(() => {
+    if (overlay) window.scrollTo(0, 0);
+  }, [overlay]);
 
   return (
     <div className="app">
