@@ -12,12 +12,14 @@ const FIELDS = [
 const toInt = (value) => parseInt(value) || 0;
 
 // Adds foods copied from the Claude app. Nothing is logged until it's been reviewed.
-export default function PasteMeal({ onLog }) {
+export default function PasteMeal({ onLog, isMealNameTaken }) {
   const [step, setStep] = useState('closed'); // closed | paste | review
   const [text, setText] = useState('');
   const [problem, setProblem] = useState('');
   const [items, setItems] = useState([]);
   const [skipped, setSkipped] = useState([]);
+  const [alsoSave, setAlsoSave] = useState(false);
+  const [mealName, setMealName] = useState('');
   const [saving, setSaving] = useState(false);
   // State updates too late to stop a fast double tap
   const savingRef = useRef(false);
@@ -70,6 +72,8 @@ export default function PasteMeal({ onLog }) {
     setProblem('');
     setItems([]);
     setSkipped([]);
+    setAlsoSave(false);
+    setMealName('');
   }
 
   const updateItem = (id, changes) =>
@@ -86,16 +90,24 @@ export default function PasteMeal({ onLog }) {
       showToast('Every food needs a name', 'error');
       return;
     }
+    const name = mealName.trim();
+    if (alsoSave && !name) {
+      showToast('Give the meal a name', 'error');
+      return;
+    }
+    if (alsoSave && isMealNameTaken(name)) {
+      showToast('You already have a meal with that name', 'error');
+      return;
+    }
     savingRef.current = true;
     setSaving(true);
     try {
-      await onLog(
-        items.map((item) => ({
-          name: item.name.trim(),
-          ...Object.fromEntries(FIELDS.map(([key]) => [key, toInt(item[key])])),
-          source: 'claude',
-        }))
-      );
+      const foods = items.map((item) => ({
+        name: item.name.trim(),
+        ...Object.fromEntries(FIELDS.map(([key]) => [key, toInt(item[key])])),
+        source: 'claude',
+      }));
+      await onLog(foods, alsoSave ? { name, foods } : null);
       close();
     } catch {
       showToast("Couldn't save", 'error');
@@ -106,7 +118,7 @@ export default function PasteMeal({ onLog }) {
 
   if (step === 'closed') {
     return (
-      <button className="btn-secondary paste-meal-btn" onClick={pasteFromClipboard}>
+      <button className="btn-secondary" onClick={pasteFromClipboard}>
         Paste from Claude
       </button>
     );
@@ -192,6 +204,26 @@ export default function PasteMeal({ onLog }) {
           </div>
         </div>
       ))}
+      <label className="meal-pick-row meal-also-save">
+        <span className="custom-checkbox">
+          <input
+            type="checkbox"
+            checked={alsoSave}
+            onChange={(e) => setAlsoSave(e.target.checked)}
+          />
+          <span className="custom-checkbox-box" />
+        </span>
+        Save as a meal too
+      </label>
+      {alsoSave && (
+        <input
+          type="text"
+          className="meal-name-input"
+          placeholder="Meal name (e.g. Usual breakfast)"
+          value={mealName}
+          onChange={(e) => setMealName(e.target.value)}
+        />
+      )}
       <div className="btn-row">
         <button className="btn-primary" onClick={logItems} disabled={saving}>
           {items.length === 1 ? 'Log food' : `Log ${items.length} foods`}

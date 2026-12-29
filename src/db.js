@@ -3,7 +3,7 @@ import { exerciseKey } from './utils/workouts';
 
 const DB_NAME = 'healthapp';
 
-const DB_VERSION = 3;
+const DB_VERSION = 4;
 
 let dbPromise = null;
 
@@ -40,6 +40,12 @@ function getDB() {
         }
         if (!db.objectStoreNames.contains('workoutTemplates')) {
           db.createObjectStore('workoutTemplates', {
+            keyPath: 'id',
+            autoIncrement: true,
+          });
+        }
+        if (!db.objectStoreNames.contains('savedMeals')) {
+          db.createObjectStore('savedMeals', {
             keyPath: 'id',
             autoIncrement: true,
           });
@@ -138,10 +144,13 @@ export async function addFoodLog(entry) {
   return (await getDB()).add('foodLogs', entry);
 }
 
-// Saves a whole meal at once, so it can't end up half logged
-export async function addFoodLogs(entries) {
-  const tx = (await getDB()).transaction('foodLogs', 'readwrite');
-  await Promise.all([...entries.map((entry) => tx.store.add(entry)), tx.done]);
+// Logs a group of foods at once, so it can't end up half logged. Pass a meal to
+// save it in the same step.
+export async function addFoodLogs(entries, meal = null) {
+  const tx = (await getDB()).transaction(['foodLogs', 'savedMeals'], 'readwrite');
+  const writes = entries.map((entry) => tx.objectStore('foodLogs').add(entry));
+  if (meal) writes.push(tx.objectStore('savedMeals').add(newMeal(meal)));
+  await Promise.all([...writes, tx.done]);
 }
 
 export async function deleteFoodLog(id) {
@@ -171,6 +180,32 @@ export async function addToFoodLibrary(food) {
 
 export async function deleteFoodLibraryItem(id) {
   return (await getDB()).delete('foodLibrary', id);
+}
+
+// ─── Saved Meals ───
+
+const newMeal = ({ name, foods }) => ({
+  name,
+  foods: foods.map(({ name, calories, protein, carbs, fat }) => ({
+    name,
+    calories,
+    protein,
+    carbs,
+    fat,
+  })),
+  createdDate: new Date().toISOString(),
+});
+
+export async function getAllMeals() {
+  return (await getDB()).getAll('savedMeals');
+}
+
+export async function saveMeal(meal) {
+  return (await getDB()).add('savedMeals', newMeal(meal));
+}
+
+export async function deleteMeal(id) {
+  return (await getDB()).delete('savedMeals', id);
 }
 
 // ─── Body Stats ───

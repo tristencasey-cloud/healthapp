@@ -3,6 +3,7 @@ import { CheckIcon } from '../components/icons';
 import { showToast } from '../components/Toast';
 import ProgressBar from '../components/ProgressBar';
 import PasteMeal from '../components/PasteMeal';
+import SaveMeal from '../components/SaveMeal';
 import {
   getFoodLogsByDate,
   getAllFoodLibrary,
@@ -13,12 +14,17 @@ import {
   addFoodLogs,
   addToFoodLibrary,
   deleteFoodLibraryItem,
+  getAllMeals,
+  saveMeal,
+  deleteMeal,
   deleteFoodLog,
   updateFoodLog,
 } from '../db';
 import { getGoals, saveGoals } from '../storage';
 import { localDateStr, formatDateFull } from '../utils/helpers';
 import { searchFoods, fetchMeasures } from '../utils/usda';
+
+const sumOf = (foods, key) => foods.reduce((sum, food) => sum + (food[key] || 0), 0);
 
 const isSameFood = (a, b) => a.name.trim().toLowerCase() === b.trim().toLowerCase();
 
@@ -41,6 +47,7 @@ export default function Diet() {
   const [manualServings, setManualServings] = useState('1');
   const [manualUnit, setManualUnit] = useState('');
   const [library, setLibrary] = useState([]);
+  const [meals, setMeals] = useState([]);
   const [selectedFood, setSelectedFood] = useState(null);
   const [servingQty, setServingQty] = useState('1');
   const [servingUnitIdx, setServingUnitIdx] = useState(0);
@@ -53,12 +60,14 @@ export default function Diet() {
   // Latest date / search on screen, so slow responses for an old one get ignored
   const dateRef = useRef(date);
   const searchIdRef = useRef(0);
+  const loggingMealRef = useRef(false);
 
   useEffect(() => {
     dateRef.current = date;
     setEditingFoodId(null);
     loadFoods(date);
     loadLibrary();
+    loadMeals();
     loadRecentFoods();
     loadWaterLog(date);
   }, [date]);
@@ -73,6 +82,10 @@ export default function Diet() {
   async function loadLibrary() {
     const lib = await getAllFoodLibrary();
     setLibrary(lib);
+  }
+
+  async function loadMeals() {
+    setMeals(await getAllMeals());
   }
 
   async function loadWaterLog(d) {
@@ -190,10 +203,40 @@ export default function Diet() {
     setView('log');
   }
 
-  async function logPastedMeal(entries) {
-    await addFoodLogs(entries.map((entry) => ({ date, ...entry })));
+  const isMealNameTaken = (name) => meals.some((meal) => isSameFood(meal, name));
+
+  async function saveNewMeal(meal) {
+    await saveMeal(meal);
+    await loadMeals();
+  }
+
+  async function removeMeal(id) {
+    await deleteMeal(id);
+    await loadMeals();
+  }
+
+  // Logs several foods together, and saves them as a meal if one is passed
+  async function logFoods(entries, meal = null) {
+    await addFoodLogs(
+      entries.map((entry) => ({ date, ...entry })),
+      meal
+    );
     await loadFoods(date);
     await loadRecentFoods();
+    if (meal) await loadMeals();
+  }
+
+  async function logMeal(meal) {
+    if (loggingMealRef.current) return;
+    loggingMealRef.current = true;
+    try {
+      await logFoods(meal.foods.map((food) => ({ ...food, source: 'meal' })));
+      showToast(`Logged ${meal.name}`);
+      setView('log');
+    } catch {
+      showToast("Couldn't log that meal", 'error');
+    }
+    loggingMealRef.current = false;
   }
 
   async function logSelectedFood() {
@@ -334,10 +377,10 @@ export default function Diet() {
     setEditingFoodId(null);
     setEditFoodData({});
   }
-  const totalCals = foods.reduce((s, f) => s + (f.calories || 0), 0);
-  const totalProtein = foods.reduce((s, f) => s + (f.protein || 0), 0);
-  const totalCarbs = foods.reduce((s, f) => s + (f.carbs || 0), 0);
-  const totalFat = foods.reduce((s, f) => s + (f.fat || 0), 0);
+  const totalCals = sumOf(foods, 'calories');
+  const totalProtein = sumOf(foods, 'protein');
+  const totalCarbs = sumOf(foods, 'carbs');
+  const totalFat = sumOf(foods, 'fat');
   const isToday = date === localDateStr();
 
   return (
@@ -427,7 +470,17 @@ export default function Diet() {
       </div>
       {view === 'log' && (
         <div className="section">
-          <PasteMeal onLog={logPastedMeal} />
+          <div className="log-actions">
+            <PasteMeal onLog={logFoods} isMealNameTaken={isMealNameTaken} />
+            {foods.length > 0 && (
+              <SaveMeal
+                key={date}
+                foods={foods}
+                onSave={saveNewMeal}
+                isNameTaken={isMealNameTaken}
+              />
+            )}
+          </div>
           {foods.length > 0 ? (
             <div className="log-list">
               {foods.map((f) => (
@@ -895,6 +948,35 @@ export default function Diet() {
       )}
       {view === 'library' && (
         <div className="section">
+          {meals.length > 0 && (
+            <>
+              <span className="card-label">Meals</span>
+              <div className="log-list saved-meals">
+                {meals.map((meal) => (
+                  <div key={meal.id} className="log-item">
+                    <div className="log-item-content clickable" onClick={() => logMeal(meal)}>
+                      <span className="log-exercise">{meal.name}</span>
+                      <span className="log-details">
+                        {sumOf(meal.foods, 'calories')} cal · P:{sumOf(meal.foods, 'protein')}g C:
+                        {sumOf(meal.foods, 'carbs')}g F:{sumOf(meal.foods, 'fat')}g
+                      </span>
+                      <span className="saved-meal-foods">
+                        {meal.foods.map((food) => food.name).join(', ')}
+                      </span>
+                    </div>
+                    <button
+                      className="btn-delete"
+                      onClick={() => removeMeal(meal.id)}
+                      aria-label={`Delete ${meal.name}`}
+                    >
+                      ×
+                    </button>
+                  </div>
+                ))}
+              </div>
+              {library.length > 0 && <span className="card-label">Foods</span>}
+            </>
+          )}
           {library.length > 0 ? (
             <div className="log-list">
               {library.map((item) => (
@@ -912,12 +994,14 @@ export default function Diet() {
               ))}
             </div>
           ) : (
-            <div className="empty-state">
-              <span>No saved foods yet</span>
-              <span className="empty-state-hint">
-                Search or manually add foods to save them here
-              </span>
-            </div>
+            meals.length === 0 && (
+              <div className="empty-state">
+                <span>No saved foods yet</span>
+                <span className="empty-state-hint">
+                  Save a food from Search, or a whole meal from your Log
+                </span>
+              </div>
+            )
           )}
         </div>
       )}

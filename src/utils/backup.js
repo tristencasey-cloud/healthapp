@@ -34,7 +34,12 @@ export function parseBackup(text) {
     if (!Array.isArray(rows)) throw new Error(`Invalid backup file: ${name}`);
     data[name] = rows;
   });
-  // null tells the importer to leave the body stats on this device alone
+  // null tells the importer to leave what's on this device alone. Backups from
+  // before v0.9.6 don't have saved meals.
+  data.savedMeals = stores.savedMeals ?? null;
+  if (data.savedMeals && !Array.isArray(data.savedMeals)) {
+    throw new Error('Invalid backup file: savedMeals');
+  }
   if (missingBodyStats) data.bodyStats = null;
   return { data, local: backup.localStorage, missingBodyStats };
 }

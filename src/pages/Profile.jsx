@@ -9,6 +9,7 @@ import {
   getAllFoodLibrary,
   getAllWaterLogs,
   getAllTemplates,
+  getAllMeals,
   importAllData,
   getAllBodyStats,
   saveBodyStat,
@@ -126,7 +127,7 @@ export default function Profile({ onClose, onAccentChange }) {
   }
 
   async function exportData() {
-    const [workoutLogs, foodLogs, foodLibrary, allBodyStats, waterLogs, templates] =
+    const [workoutLogs, foodLogs, foodLibrary, allBodyStats, waterLogs, templates, savedMeals] =
       await Promise.all([
         getAllWorkoutLogs(),
         getAllFoodLogs(),
@@ -134,6 +135,7 @@ export default function Profile({ onClose, onAccentChange }) {
         getAllBodyStats(),
         getAllWaterLogs(),
         getAllTemplates(),
+        getAllMeals(),
       ]);
     const backup = {
       version: 1,
@@ -145,6 +147,7 @@ export default function Profile({ onClose, onAccentChange }) {
         bodyStats: allBodyStats,
         waterLogs,
         templates,
+        savedMeals,
       },
       localStorage: {
         profile: getProfile(),
