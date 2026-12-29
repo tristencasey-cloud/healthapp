@@ -45,8 +45,13 @@ body {
     -apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Segoe UI', system-ui, sans-serif;
   font-size: 16px;
   line-height: 1.5;
-  overflow-x: hidden;
   -webkit-font-smoothing: antialiased;
+}
+
+/* Only on html. On body too, body becomes its own scroll container and the
+   sticky header scrolls away with the page. */
+html {
+  overflow-x: hidden;
 }
 
 input,
@@ -155,10 +160,9 @@ textarea {
   justify-content: space-between;
   padding: 14px 20px;
   padding-top: calc(14px + var(--safe-top));
-  background: rgba(17, 17, 16, 0.85);
+  /* Solid, because iOS blurs any content it can see behind the clock */
+  background: var(--bg);
   border-bottom: 1px solid var(--border);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
   height: calc(var(--header-height) + var(--safe-top));
 }
 

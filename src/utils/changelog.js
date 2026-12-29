@@ -1,5 +1,12 @@
 export const CHANGELOG = [
   {
+    version: '0.9.6',
+    date: 'Dec 29, 2026',
+    changes: [
+      'Fixed the blur at the top of the screen: the header now stays in place instead of letting the page scroll behind the clock',
+    ],
+  },
+  {
     version: '0.9.5',
     date: 'Dec 29, 2026',
     changes: [

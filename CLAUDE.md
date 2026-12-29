@@ -137,6 +137,8 @@ Three main tabs via bottom nav: Overview, Fitness, Diet. Profile/Settings access
 
 ## CSS Conventions (`src/App.css`)
 
+- `.app-header` is sticky with a solid background. iOS 26+ blurs content that scrolls behind the clock in installed apps, so nothing should. Don't put `overflow` on `body`, it breaks the sticky header
+- The status bar style in `index.html` is `default`. iOS only reads it when the app is added to the home screen, so installs from before v0.9.6 still draw behind the clock (`--safe-top` handles both)
 - `--nav-height: 62px` — bottom nav height (excluding safe-area inset)
 - `.form-card` — uses `border: 1px solid var(--border-light)` (same as other cards; do NOT use dashed)
 - `.edit-field` + `.edit-field-label` — labeled wrapper pattern for edit inputs: flex column with a 10px uppercase label above the input. Used in lift edit and food log edit.
