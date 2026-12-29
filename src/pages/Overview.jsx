@@ -2,8 +2,9 @@ import { useEffect, useState } from 'react';
 import { CheckIcon } from '../components/icons';
 import ProgressBar from '../components/ProgressBar';
 import Sparkline from '../components/Sparkline';
+import WeekCard from '../components/WeekCard';
 import {
-  getFoodLogsByDate,
+  getAllFoodLogs,
   getWorkoutLog,
   getWorkoutLogsRange,
   getAllBodyStats,
@@ -12,6 +13,7 @@ import {
 } from '../db';
 import { getGoals, getProfile } from '../storage';
 import { localDateStr, getWeekStart, daysAgo, formatDate, formatDuration } from '../utils/helpers';
+import { weekSummary } from '../utils/stats';
 import { buildExerciseMap, exerciseKey, getLiftVolume, roundWeight } from '../utils/workouts';
 
 // Consecutive training days ending today. A day tagged Rest keeps the streak
@@ -69,7 +71,7 @@ function weightChange(entries, minDays, maxDays) {
   return past ? Math.round((latest.value - past.value) * 10) / 10 : null;
 }
 
-export default function Overview() {
+export default function Overview({ onOpenHistory }) {
   const [goals, setGoals] = useState(getGoals());
   const [todayFood, setTodayFood] = useState([]);
   const [todayWorkout, setTodayWorkout] = useState(null);
@@ -79,6 +81,7 @@ export default function Overview() {
   const [prDeltas, setPrDeltas] = useState([]);
   const [streak, setStreak] = useState(0);
   const [weekMinutes, setWeekMinutes] = useState(0);
+  const [week, setWeek] = useState(null);
 
   useEffect(() => {
     loadData();
@@ -88,15 +91,16 @@ export default function Overview() {
     setGoals(getGoals());
     const today = localDateStr();
     const weekStart = getWeekStart();
-    const [foods, workout, weekLogs, stats, waterLog, allLogs] = await Promise.all([
-      getFoodLogsByDate(today),
+    const [allFoods, workout, weekLogs, stats, waterLog, allLogs] = await Promise.all([
+      getAllFoodLogs(),
       getWorkoutLog(today),
       getWorkoutLogsRange(weekStart, today),
       getAllBodyStats(),
       getWaterLog(today),
       getAllWorkoutLogs(),
     ]);
-    setTodayFood(foods);
+    setTodayFood(allFoods.filter((food) => food.date === today));
+    setWeek(weekSummary(allFoods, allLogs, stats));
     setTodayWorkout(workout);
     setWaterOz(waterLog?.oz || 0);
     const activeDays = weekLogs.filter(
@@ -268,6 +272,7 @@ export default function Overview() {
           </div>
         )}
       </div>
+      {week && <WeekCard week={week} index={3} onOpen={onOpenHistory} />}
       {(() => {
         const hasLifts = todayWorkout?.lifts?.length > 0;
         const hasCardio = todayWorkout?.cardio?.length > 0;
@@ -275,7 +280,7 @@ export default function Overview() {
           <div
             className="card"
             style={{
-              '--i': 3,
+              '--i': 4,
             }}
           >
             <div className="card-header-row">
@@ -384,7 +389,7 @@ export default function Overview() {
       <div
         className="card"
         style={{
-          '--i': 4,
+          '--i': 5,
         }}
       >
         <div className="card-header-row">

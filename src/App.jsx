@@ -8,6 +8,7 @@ import Fitness from './pages/Fitness';
 import Diet from './pages/Diet';
 import Profile from './pages/Profile';
 import Changelog from './pages/Changelog';
+import History from './pages/History';
 import { VERSION, VERSION_LABEL } from './utils/changelog';
 import { localDateStr } from './utils/helpers';
 import './App.css';
@@ -32,6 +33,7 @@ export default function App() {
   const [pageKey, setPageKey] = useState(0);
   const [slideDir, setSlideDir] = useState(null);
   const [showChangelog, setShowChangelog] = useState(false);
+  const [showHistory, setShowHistory] = useState(false);
   const [hasNewVersion, setHasNewVersion] = useState(
     () => localStorage.getItem('lastSeenVersion') !== VERSION
   );
@@ -59,6 +61,7 @@ export default function App() {
     const ignore =
       showProfile ||
       showChangelog ||
+      showHistory ||
       e.touches.length > 1 ||
       !e.currentTarget.contains(e.target) ||
       e.target.closest('input, textarea, select, .recent-foods');
@@ -92,9 +95,17 @@ export default function App() {
       case 'diet':
         return <Diet />;
       default:
-        return <Overview />;
+        return <Overview onOpenHistory={() => setShowHistory(true)} />;
     }
   }
+
+  const overlay = showProfile
+    ? 'profile'
+    : showChangelog
+      ? 'changelog'
+      : showHistory
+        ? `history-${pageKey}`
+        : null;
 
   return (
     <div className="app">
@@ -130,13 +141,15 @@ export default function App() {
       </header>
       <main className="app-main" onTouchStart={handleTouchStart} onTouchEnd={handleTouchEnd}>
         <div
-          key={showProfile ? 'profile' : showChangelog ? 'changelog' : `${tab}-${pageKey}`}
+          key={overlay ?? `${tab}-${pageKey}`}
           className={`page-transition${slideDir ? ` from-${slideDir}` : ''}`}
         >
           {showProfile ? (
             <Profile onClose={closeProfile} onAccentChange={applyAccent} />
           ) : showChangelog ? (
             <Changelog onClose={() => setShowChangelog(false)} />
+          ) : showHistory ? (
+            <History onClose={() => setShowHistory(false)} />
           ) : (
             renderPage()
           )}
@@ -148,6 +161,7 @@ export default function App() {
           onChange={(next) => {
             setSlideDir(null);
             setShowChangelog(false);
+            setShowHistory(false);
             setTab(next);
           }}
         />
