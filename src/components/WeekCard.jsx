@@ -8,6 +8,8 @@ function change(now, before, digits = 0) {
   return `${diff > 0 ? '+' : '−'}${Math.abs(diff).toLocaleString()} vs before`;
 }
 
+const whole = (n) => (n === null ? null : Math.round(n).toLocaleString());
+
 function Stat({ label, value, unit, delta }) {
   return (
     <span className="week-stat">
@@ -21,44 +23,56 @@ function Stat({ label, value, unit, delta }) {
   );
 }
 
-export default function WeekCard({ week, index, onOpen }) {
-  const { current, previous } = week;
-  const whole = (n) => (n === null ? null : Math.round(n).toLocaleString());
-  const hadLastWeek = previous.daysLogged > 0 || previous.workouts > 0;
+export default function WeekCard({ week, showDiet, showFitness, showProtein, onOpen }) {
+  const { current: now, previous: before } = week;
+  const trainedBefore = before.workouts > 0 || (showDiet && before.daysLogged > 0);
 
   return (
-    <button className="card week-card" style={{ '--i': index }} onClick={onOpen}>
+    <button className="card week-card" onClick={onOpen}>
       <span className="card-header-row">
         <span className="card-label">Last 7 days</span>
-        <span className="week-card-link">History ›</span>
+        <span className="week-card-link">Progress ›</span>
       </span>
       <span className="week-stats">
-        <Stat
-          label="Avg calories"
-          value={whole(current.calories)}
-          delta={change(current.calories, previous.calories)}
-        />
-        <Stat
-          label="Avg protein"
-          value={whole(current.protein)}
-          unit="g"
-          delta={change(current.protein, previous.protein)}
-        />
-        <Stat
-          label="Workouts"
-          value={current.workouts}
-          delta={hadLastWeek ? change(current.workouts, previous.workouts) : null}
-        />
+        {showDiet && (
+          <Stat
+            label="Avg calories"
+            value={whole(now.calories)}
+            delta={change(now.calories, before.calories)}
+          />
+        )}
+        {showDiet && showProtein && (
+          <Stat
+            label="Avg protein"
+            value={whole(now.protein)}
+            unit="g"
+            delta={change(now.protein, before.protein)}
+          />
+        )}
+        {showFitness && (
+          <Stat
+            label="Workouts"
+            value={now.workouts}
+            delta={trainedBefore ? change(now.workouts, before.workouts) : null}
+          />
+        )}
+        {!showDiet && (
+          <Stat
+            label="Sets"
+            value={now.sets}
+            delta={trainedBefore ? change(now.sets, before.sets) : null}
+          />
+        )}
         <Stat
           label="Avg weight"
-          value={current.weight === null ? null : current.weight.toFixed(1)}
+          value={now.weight === null ? null : now.weight.toFixed(1)}
           unit="lbs"
-          delta={change(current.weight, previous.weight, 1)}
+          delta={change(now.weight, before.weight, 1)}
         />
       </span>
       <span className="week-card-note">
-        {formatDate(week.from)} to {formatDate(week.to)} · food logged {current.daysLogged} of 7
-        days
+        {formatDate(week.from)} to {formatDate(week.to)}
+        {showDiet && ` · food logged ${now.daysLogged} of 7 days`}
       </span>
     </button>
   );

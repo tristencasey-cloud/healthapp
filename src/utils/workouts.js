@@ -16,6 +16,12 @@ export function getLiftVolume(lift) {
     .reduce((sum, set) => sum + (set.reps || 0) * (set.weight || 0), 0);
 }
 
+// Working sets only
+export function countSets(lift) {
+  if (!lift.setData) return lift.sets || 0;
+  return lift.setData.filter((set) => !set.isWarmup).length;
+}
+
 // iOS autocomplete likes to add a trailing space, and capitalization drifts
 // between sessions. Compare on this key so "bench press " and "Bench Press" match.
 export function exerciseKey(name) {

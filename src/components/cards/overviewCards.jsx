@@ -1,0 +1,330 @@
+import { useMemo } from 'react';
+import { CheckIcon } from '../icons';
+import Card from '../Card';
+import ProgressBar from '../ProgressBar';
+import Sparkline from '../Sparkline';
+import WeekCard from '../WeekCard';
+import { getProfile } from '../../storage';
+import { useSettings } from '../../settings';
+import { usesArea } from '../../utils/features';
+import { daysAgo, formatDuration, getWeekStart, localDateStr } from '../../utils/helpers';
+import { NUTRIENTS, foodStreak, isWorkout, weekSummary, workoutStreak } from '../../utils/stats';
+import { buildExerciseMap, exerciseKey, getLiftVolume, roundWeight } from '../../utils/workouts';
+
+function Badge({ children }) {
+  return (
+    <div className="goal-badge">
+      <CheckIcon size={12} /> {children}
+    </div>
+  );
+}
+
+const sumToday = (foods, key) =>
+  foods.filter((f) => f.date === localDateStr()).reduce((sum, f) => sum + (f[key] || 0), 0);
+
+function CaloriesCard({ history, goals }) {
+  const total = sumToday(history.foods, 'calories');
+  const goal = goals.calories;
+  const over = goal > 0 && total > goal;
+  const met = !over && goal > 0 && total >= goal;
+  return (
+    <section
+      className={`card-hero calories-card ${met ? 'goal-met' : ''} ${over ? 'danger-state' : ''}`}
+    >
+      <h2 className="card-label">Calories</h2>
+      <div className="display-number">{Math.round(total).toLocaleString()}</div>
+      <div className="display-sub">of {goal.toLocaleString()} cal goal</div>
+      <div className="hide-progress-label">
+        <ProgressBar label="" current={total} goal={goal} unit="cal" color="var(--accent)" />
+      </div>
+      {met && <Badge>Goal hit</Badge>}
+      {over && <div className="danger-badge">Over by {Math.round(total - goal)} cal</div>}
+    </section>
+  );
+}
+
+function MacrosCard({ history, goals }) {
+  const { settings } = useSettings();
+  const macros = NUTRIENTS.filter(
+    ({ key }) => key !== 'calories' && !settings.hiddenNutrients.includes(key)
+  ).map((n) => ({ ...n, total: sumToday(history.foods, n.key) }));
+  const allMet = macros.every(({ key, total }) => goals[key] > 0 && total >= goals[key]);
+  if (macros.length === 0) return null;
+  return (
+    <Card title="Macros" className={allMet ? 'goal-met' : ''}>
+      {macros.map(({ key, label, color, total }) => (
+        <ProgressBar key={key} label={label} current={total} goal={goals[key]} color={color} />
+      ))}
+      {allMet && <Badge>{macros.length > 1 ? 'All macros hit' : 'Goal hit'}</Badge>}
+    </Card>
+  );
+}
+
+function WaterCard({ history, goals }) {
+  const oz = history.water.find((log) => log.date === localDateStr())?.oz || 0;
+  return (
+    <Card title="Water">
+      <ProgressBar
+        label="Today"
+        current={oz}
+        goal={goals.waterGoal}
+        unit="oz"
+        color="var(--water)"
+        clampAtGoal
+      />
+      {goals.waterGoal > 0 && oz >= goals.waterGoal && <Badge>Goal hit</Badge>}
+    </Card>
+  );
+}
+
+function ConsistencyCard({ history, goals }) {
+  const streak = useMemo(() => workoutStreak(history.workouts), [history]);
+  const weekStart = getWeekStart();
+  const today = localDateStr();
+  const week = history.workouts.filter((log) => log.date >= weekStart && log.date <= today);
+  const workouts = week.filter(isWorkout).length;
+  const minutes = week.reduce((sum, log) => sum + (log.durationMinutes || 0), 0);
+  const goal = goals.workoutsPerWeek;
+  const met = goal > 0 && workouts >= goal;
+  return (
+    <Card title="Consistency" className={met ? 'goal-met' : ''}>
+      <div className="consistency-row">
+        <div className="consistency-stat">
+          <div className="streak-number">{streak}</div>
+          <div className="display-sub">workout streak</div>
+        </div>
+        <div className="consistency-divider" />
+        <div className="consistency-stat consistency-stat-right">
+          <div className="week-fraction">
+            <span className="week-fraction-current">{workouts}</span>
+            <span className="week-fraction-sep">/</span>
+            <span className="week-fraction-goal">{goal}</span>
+          </div>
+          <div className="display-sub">this week</div>
+        </div>
+      </div>
+      {goal > 0 && (
+        <div className="hide-progress-label">
+          <ProgressBar label="" current={workouts} goal={goal} unit="" color="var(--accent)" />
+        </div>
+      )}
+      {minutes > 0 && <p className="week-total-time">{formatDuration(minutes)} training</p>}
+      {met && <Badge>Week complete!</Badge>}
+    </Card>
+  );
+}
+
+function LoggingCard({ history }) {
+  const streak = useMemo(() => foodStreak(history.foods), [history]);
+  const weekStart = getWeekStart();
+  const days = new Set(history.foods.filter((f) => f.date >= weekStart).map((f) => f.date)).size;
+  return (
+    <Card title="Food logging">
+      <div className="consistency-row">
+        <div className="consistency-stat">
+          <div className="streak-number">{streak}</div>
+          <div className="display-sub">day streak</div>
+        </div>
+        <div className="consistency-divider" />
+        <div className="consistency-stat consistency-stat-right">
+          <div className="week-fraction">
+            <span className="week-fraction-current">{days}</span>
+            <span className="week-fraction-sep">/</span>
+            <span className="week-fraction-goal">{new Date().getDay() + 1}</span>
+          </div>
+          <div className="display-sub">days this week</div>
+        </div>
+      </div>
+    </Card>
+  );
+}
+
+function LastWeekCard({ history, onGoToTab }) {
+  const { settings } = useSettings();
+  const week = useMemo(
+    () => weekSummary(history.foods, history.workouts, history.bodyStats),
+    [history]
+  );
+  return (
+    <WeekCard
+      week={week}
+      showDiet={usesArea(settings, 'diet')}
+      showFitness={usesArea(settings, 'fitness')}
+      showProtein={!settings.hiddenNutrients.includes('protein')}
+      onOpen={() => onGoToTab('progress')}
+    />
+  );
+}
+
+// Exercises where today's top weight beat the previous session
+function calculateGains(logs, todayLifts, today) {
+  const map = buildExerciseMap(logs);
+  const keys = [...new Set(todayLifts.map((lift) => exerciseKey(lift.exercise)))];
+  return keys.flatMap((key) => {
+    const entry = map[key];
+    const todayMax = entry?.byDate[today];
+    if (todayMax == null) return [];
+    const priorDate = Object.keys(entry.byDate)
+      .filter((d) => d < today)
+      .sort()
+      .pop();
+    if (!priorDate) return [];
+    const delta = roundWeight(todayMax - entry.byDate[priorDate]);
+    return delta > 0 ? [{ exercise: entry.name, delta }] : [];
+  });
+}
+
+function WorkoutCard({ history }) {
+  const today = localDateStr();
+  const log = history.workouts.find((entry) => entry.date === today);
+  const lifts = log?.lifts || [];
+  const cardio = log?.cardio || [];
+  const gains = useMemo(
+    () => calculateGains(history.workouts, lifts, today),
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- lifts comes from history
+    [history, today]
+  );
+  const volume = lifts.reduce((sum, lift) => sum + getLiftVolume(lift), 0);
+
+  return (
+    <Card
+      title="Today's workout"
+      action={log?.splitDay && <span className="split-tag">{log.splitDay}</span>}
+    >
+      {!log || !isWorkout(log) ? (
+        <div className="empty-state">
+          <span>{log?.splitDay === 'Rest' ? 'Rest day' : 'Nothing logged yet'}</span>
+          <span className="empty-state-hint">Tap Fitness to log a workout</span>
+        </div>
+      ) : (
+        <>
+          {(lifts.length > 0 || log.durationMinutes) && (
+            <div className="workout-stats-row">
+              {lifts.length > 0 && (
+                <div className="workout-stat">
+                  <div className="display-number accent">{Math.round(volume).toLocaleString()}</div>
+                  <div className="display-sub">lbs volume</div>
+                </div>
+              )}
+              {log.durationMinutes && (
+                <div className="workout-stat">
+                  <div className="display-number accent">{formatDuration(log.durationMinutes)}</div>
+                  <div className="display-sub">session time</div>
+                </div>
+              )}
+            </div>
+          )}
+          {cardio.length > 0 && (
+            <>
+              {lifts.length > 0 && <div className="card-divider" />}
+              <div className="cardio-summary-list">
+                {cardio.map((c, i) => (
+                  <div key={i} className="cardio-summary-item">
+                    <span className="cardio-summary-type">{c.type}</span>
+                    <span className="cardio-summary-detail">
+                      {c.duration} min{c.distance ? ` · ${c.distance} mi` : ''}
+                      {c.calories ? ` · ${c.calories} cal` : ''}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+          {gains.length > 0 && (
+            <>
+              <div className="card-divider" />
+              <div className="delta-list">
+                {gains.slice(0, 3).map(({ exercise, delta }) => (
+                  <div key={exercise} className="delta-item">
+                    <span className="delta-name">{exercise}</span>
+                    <span className="delta-value">
+                      <span className="arrow-icon">↑</span> +{delta} lbs
+                    </span>
+                  </div>
+                ))}
+                {gains.length > 3 && <span className="summary-line">+{gains.length - 3} more</span>}
+              </div>
+            </>
+          )}
+        </>
+      )}
+    </Card>
+  );
+}
+
+// Weight change since the last weigh-in that was between min and max days older
+// than the latest one
+function weightChange(entries, minDays, maxDays) {
+  const latest = entries[entries.length - 1];
+  if (!latest) return null;
+  const age = (d) => Math.round((new Date(latest.date) - new Date(d.date)) / 86400000);
+  const past = entries.filter((d) => age(d) >= minDays && age(d) <= maxDays).pop();
+  return past ? Math.round((latest.value - past.value) * 10) / 10 : null;
+}
+
+function WeightCard({ history }) {
+  const today = localDateStr();
+  const entries = history.bodyStats
+    .filter((s) => s.weight && s.date <= today)
+    .map((s) => ({ date: s.date, value: s.weight }));
+  const start = getProfile().weight || null;
+  const latest = entries[entries.length - 1]?.value;
+
+  const week = weightChange(entries, 7, 14);
+  const month = weightChange(entries, 30, 60);
+  const deltas = [
+    [start && latest ? Math.round((latest - start) * 10) / 10 : null, 'from start'],
+    [month, 'last month'],
+    [week, 'this week'],
+    [week === null && month === null ? weightChange(entries, 1, Infinity) : null, 'last entry'],
+  ].filter(([delta]) => delta);
+
+  let recent = entries.filter((d) => d.date >= daysAgo(30));
+  // Only lead with the starting weight while the chart still shows the first weigh-in
+  if (start && recent.length > 0 && recent.length === entries.length) {
+    const d = new Date(recent[0].date + 'T12:00:00');
+    d.setDate(d.getDate() - 1);
+    recent = [{ date: localDateStr(d), value: start }, ...recent];
+  }
+
+  return (
+    <Card title="Weight" action={<span className="card-note">30 days</span>}>
+      {(latest ?? start) && (
+        <>
+          <div className="weight-display-row">
+            <span className="weight-display">{latest ?? start}</span>
+            <span className="card-note">lbs</span>
+          </div>
+          {deltas.length > 0 && (
+            <div className="weight-deltas">
+              {deltas.map(([delta, label]) => (
+                <span key={label} className="weight-delta">
+                  <span className="arrow-icon">{delta > 0 ? '↑' : '↓'}</span>
+                  {` ${delta > 0 ? '+' : ''}${delta} lb ${label}`}
+                </span>
+              ))}
+            </div>
+          )}
+        </>
+      )}
+      <Sparkline data={recent} width={300} height={70} color="var(--accent)" />
+    </Card>
+  );
+}
+
+export const OVERVIEW_CARDS = [
+  { id: 'calories', title: 'Calories', area: 'diet', Component: CaloriesCard },
+  { id: 'macros', title: 'Macros', area: 'diet', Component: MacrosCard },
+  { id: 'water', title: 'Water', area: 'diet', section: 'water', Component: WaterCard },
+  { id: 'consistency', title: 'Consistency', area: 'fitness', Component: ConsistencyCard },
+  {
+    id: 'logging',
+    title: 'Food logging',
+    area: 'diet',
+    optionalIn: 'both',
+    Component: LoggingCard,
+  },
+  { id: 'week', title: 'Last 7 days', area: 'any', Component: LastWeekCard },
+  { id: 'workout', title: "Today's workout", area: 'fitness', Component: WorkoutCard },
+  { id: 'weight', title: 'Weight', area: 'any', Component: WeightCard },
+];

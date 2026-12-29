@@ -957,7 +957,7 @@ export default function Diet() {
               current={waterOz}
               goal={goals.waterGoal}
               unit="oz"
-              color="#4ab8d8"
+              color="var(--water)"
               clampAtGoal
             />
             {waterOz >= goals.waterGoal && goals.waterGoal > 0 && (

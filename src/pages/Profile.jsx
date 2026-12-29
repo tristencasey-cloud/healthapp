@@ -28,6 +28,9 @@ import {
   saveSettings,
   removeProfilePhoto,
 } from '../storage';
+import { useSettings } from '../settings';
+import FocusPicker from '../components/FocusPicker';
+import { usesArea } from '../utils/features';
 import { localDateStr, compressImage, formatDate } from '../utils/helpers';
 import { calculateTDEE, calculateAutoGoals } from '../utils/tdee';
 import { parseBackup } from '../utils/backup';
@@ -52,14 +55,16 @@ function withAutoGoals(profile, goals) {
   return auto ? { ...goals, ...auto } : goals;
 }
 
-export default function Profile({ onClose, onAccentChange }) {
+export default function Profile({ onClose }) {
   const [profile, setProfile] = useState(getProfile());
   const [goals, setGoals] = useState(() => {
     const saved = getGoals();
     return saved.mode === 'auto' ? withAutoGoals(getProfile(), saved) : saved;
   });
-  const [settings, setSettings] = useState(getSettings());
+  const { settings, updateSettings, reloadSettings } = useSettings();
   const tdee = calculateTDEE(profile);
+  const usesDiet = usesArea(settings, 'diet');
+  const usesFitness = usesArea(settings, 'fitness');
   const [section, setSection] = useState('profile');
   const [bodyWeight, setBodyWeight] = useState('');
   const [logDate, setLogDate] = useState(localDateStr());
@@ -183,7 +188,8 @@ export default function Profile({ onClose, onAccentChange }) {
       await importAllData(data);
       saveProfile(local.profile || {});
       saveGoals(local.goals || {});
-      saveSettings(local.settings || {});
+      // On top of the current ones, so an older backup can't reset newer settings
+      saveSettings({ ...getSettings(), ...local.settings });
       if (local.profilePhoto) saveProfilePhoto(local.profilePhoto);
       else removeProfilePhoto();
       await reloadFromStorage();
@@ -198,25 +204,17 @@ export default function Profile({ onClose, onAccentChange }) {
   // Without this, the next edit would save the pre-import values back over the
   // imported ones.
   async function reloadFromStorage() {
-    const newSettings = getSettings();
     setProfile(getProfile());
     setGoals(getGoals());
-    setSettings(newSettings);
-    setHexInput(newSettings.accentColor.replace('#', ''));
+    reloadSettings();
+    setHexInput(getSettings().accentColor.replace('#', ''));
     setProfilePhoto(getProfilePhoto());
-    onAccentChange?.(newSettings.accentColor);
     await loadBodyStats();
   }
 
   function handleAccentChange(hex) {
     const color = hex.startsWith('#') ? hex : `#${hex}`;
-    const updated = {
-      ...settings,
-      accentColor: color,
-    };
-    setSettings(updated);
-    saveSettings(updated);
-    onAccentChange?.(color);
+    updateSettings({ accentColor: color });
     setHexInput(color.replace('#', ''));
   }
 
@@ -379,14 +377,27 @@ export default function Profile({ onClose, onAccentChange }) {
       {section === 'profile' && (
         <div className="section">
           <div className="form-card">
-            <div className="input-group">
-              <label>Age</label>
-              <input
-                type="number"
-                value={profile.age || ''}
-                onChange={(e) => updateProfile('age', parseInt(e.target.value) || null)}
-              />
-            </div>
+            <h3 className="card-title">What do you track?</h3>
+            <FocusPicker value={settings.focus} onChange={(focus) => updateSettings({ focus })} />
+            <p className="text-muted focus-note">
+              {settings.focus === 'both'
+                ? 'You see everything.'
+                : `${settings.focus === 'diet' ? 'Fitness' : 'Diet'} is hidden. Nothing gets deleted, and it all comes back if you switch.`}
+            </p>
+          </div>
+          <div className="form-card">
+            {usesDiet && (
+              <>
+                <div className="input-group">
+                  <label>Age</label>
+                  <input
+                    type="number"
+                    value={profile.age || ''}
+                    onChange={(e) => updateProfile('age', parseInt(e.target.value) || null)}
+                  />
+                </div>
+              </>
+            )}
             <div className="input-group">
               <label>Sex</label>
               <select value={profile.sex} onChange={(e) => updateProfile('sex', e.target.value)}>
@@ -394,23 +405,27 @@ export default function Profile({ onClose, onAccentChange }) {
                 <option value="female">Female</option>
               </select>
             </div>
-            <div className="input-group">
-              <label>Height</label>
-              <div className="form-row">
-                <input
-                  type="number"
-                  placeholder="ft"
-                  value={profile.heightFt || ''}
-                  onChange={(e) => updateProfile('heightFt', parseInt(e.target.value) || null)}
-                />
-                <input
-                  type="number"
-                  placeholder="in"
-                  value={profile.heightIn || ''}
-                  onChange={(e) => updateProfile('heightIn', parseInt(e.target.value) || null)}
-                />
-              </div>
-            </div>
+            {usesDiet && (
+              <>
+                <div className="input-group">
+                  <label>Height</label>
+                  <div className="form-row">
+                    <input
+                      type="number"
+                      placeholder="ft"
+                      value={profile.heightFt || ''}
+                      onChange={(e) => updateProfile('heightFt', parseInt(e.target.value) || null)}
+                    />
+                    <input
+                      type="number"
+                      placeholder="in"
+                      value={profile.heightIn || ''}
+                      onChange={(e) => updateProfile('heightIn', parseInt(e.target.value) || null)}
+                    />
+                  </div>
+                </div>
+              </>
+            )}
             <div className="input-group">
               <label>Starting Weight (lbs)</label>
               <input
@@ -419,30 +434,34 @@ export default function Profile({ onClose, onAccentChange }) {
                 onChange={(e) => updateProfile('weight', parseFloat(e.target.value) || null)}
               />
             </div>
-            <div className="input-group">
-              <label>Weight Goal</label>
-              <select
-                value={goals.weightGoal || 'maintain'}
-                onChange={(e) => updateGoals('weightGoal', e.target.value)}
-              >
-                <option value="lose">Lose Weight</option>
-                <option value="maintain">Stay the Same</option>
-                <option value="gain">Gain Weight</option>
-              </select>
-            </div>
-            <div className="input-group">
-              <label>Activity Level</label>
-              <select
-                value={profile.activityLevel}
-                onChange={(e) => updateProfile('activityLevel', e.target.value)}
-              >
-                <option value="sedentary">Sedentary</option>
-                <option value="lightly_active">Lightly Active</option>
-                <option value="moderately_active">Moderately Active</option>
-                <option value="very_active">Very Active</option>
-              </select>
-            </div>
-            {tdee && (
+            {usesDiet && (
+              <>
+                <div className="input-group">
+                  <label>Weight Goal</label>
+                  <select
+                    value={goals.weightGoal || 'maintain'}
+                    onChange={(e) => updateGoals('weightGoal', e.target.value)}
+                  >
+                    <option value="lose">Lose Weight</option>
+                    <option value="maintain">Stay the Same</option>
+                    <option value="gain">Gain Weight</option>
+                  </select>
+                </div>
+                <div className="input-group">
+                  <label>Activity Level</label>
+                  <select
+                    value={profile.activityLevel}
+                    onChange={(e) => updateProfile('activityLevel', e.target.value)}
+                  >
+                    <option value="sedentary">Sedentary</option>
+                    <option value="lightly_active">Lightly Active</option>
+                    <option value="moderately_active">Moderately Active</option>
+                    <option value="very_active">Very Active</option>
+                  </select>
+                </div>
+              </>
+            )}
+            {usesDiet && tdee && (
               <div className="tdee-result">
                 <span>Estimated TDEE</span>
                 <strong>{tdee} cal/day</strong>
@@ -454,119 +473,120 @@ export default function Profile({ onClose, onAccentChange }) {
       {section === 'goals' && (
         <div className="section">
           <div className="form-card">
-            <div className="goals-mode-toggle">
-              <button
-                className={`tab-btn ${goals.mode === 'auto' ? 'active' : ''}`}
-                onClick={applyAutoGoals}
-                disabled={!tdee}
-              >
-                Auto (TDEE)
-              </button>
-              <button
-                className={`tab-btn ${goals.mode === 'manual' ? 'active' : ''}`}
-                onClick={switchToManual}
-              >
-                Manual
-              </button>
-            </div>
-            {goals.mode === 'auto' && (
-              <p
-                className="text-muted"
-                style={{
-                  marginBottom: 12,
-                }}
-              >
-                {{
-                  lose: `Set to 500 cal under your ${tdee ?? ''} maintenance to lose weight.`,
-                  gain: `Set to 300 cal over your ${tdee ?? ''} maintenance to gain weight.`,
-                }[goals.weightGoal] || 'Set to your maintenance calories.'}{' '}
-                Updates when you change your profile.
-              </p>
+            {usesDiet && (
+              <>
+                <div className="goals-mode-toggle">
+                  <button
+                    className={`tab-btn ${goals.mode === 'auto' ? 'active' : ''}`}
+                    onClick={applyAutoGoals}
+                    disabled={!tdee}
+                  >
+                    Auto (TDEE)
+                  </button>
+                  <button
+                    className={`tab-btn ${goals.mode === 'manual' ? 'active' : ''}`}
+                    onClick={switchToManual}
+                  >
+                    Manual
+                  </button>
+                </div>
+                {goals.mode === 'auto' && (
+                  <p
+                    className="text-muted"
+                    style={{
+                      marginBottom: 12,
+                    }}
+                  >
+                    {{
+                      lose: `Set to 500 cal under your ${tdee ?? ''} maintenance to lose weight.`,
+                      gain: `Set to 300 cal over your ${tdee ?? ''} maintenance to gain weight.`,
+                    }[goals.weightGoal] || 'Set to your maintenance calories.'}{' '}
+                    Updates when you change your profile.
+                  </p>
+                )}
+                <div className="input-group">
+                  <label>Daily Calories</label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={goals.calories === 0 ? '' : String(goals.calories)}
+                    onChange={(e) => {
+                      const val = e.target.value.replace(/\D/g, '');
+                      updateGoals('calories', parseInt(val) || 0);
+                    }}
+                    disabled={goals.mode === 'auto'}
+                  />
+                </div>
+                <div className="input-group">
+                  <label>Protein (g)</label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={goals.protein === 0 ? '' : String(goals.protein)}
+                    onChange={(e) => {
+                      const val = e.target.value.replace(/\D/g, '');
+                      updateGoals('protein', parseInt(val) || 0);
+                    }}
+                    disabled={goals.mode === 'auto'}
+                  />
+                </div>
+                <div className="input-group">
+                  <label>Carbs (g)</label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={goals.carbs === 0 ? '' : String(goals.carbs)}
+                    onChange={(e) => {
+                      const val = e.target.value.replace(/\D/g, '');
+                      updateGoals('carbs', parseInt(val) || 0);
+                    }}
+                    disabled={goals.mode === 'auto'}
+                  />
+                </div>
+                <div className="input-group">
+                  <label>Fat (g)</label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={goals.fat === 0 ? '' : String(goals.fat)}
+                    onChange={(e) => {
+                      const val = e.target.value.replace(/\D/g, '');
+                      updateGoals('fat', parseInt(val) || 0);
+                    }}
+                    disabled={goals.mode === 'auto'}
+                  />
+                </div>
+              </>
             )}
-            <div className="input-group">
-              <label>Daily Calories</label>
-              <input
-                type="text"
-                inputMode="numeric"
-                value={goals.calories === 0 ? '' : String(goals.calories)}
-                onChange={(e) => {
-                  const val = e.target.value.replace(/\D/g, '');
-                  updateGoals('calories', parseInt(val) || 0);
-                }}
-                disabled={goals.mode === 'auto'}
-              />
-            </div>
-            <div className="input-group">
-              <label>Protein (g)</label>
-              <input
-                type="text"
-                inputMode="numeric"
-                value={goals.protein === 0 ? '' : String(goals.protein)}
-                onChange={(e) => {
-                  const val = e.target.value.replace(/\D/g, '');
-                  updateGoals('protein', parseInt(val) || 0);
-                }}
-                disabled={goals.mode === 'auto'}
-              />
-            </div>
-            <div className="input-group">
-              <label>Carbs (g)</label>
-              <input
-                type="text"
-                inputMode="numeric"
-                value={goals.carbs === 0 ? '' : String(goals.carbs)}
-                onChange={(e) => {
-                  const val = e.target.value.replace(/\D/g, '');
-                  updateGoals('carbs', parseInt(val) || 0);
-                }}
-                disabled={goals.mode === 'auto'}
-              />
-            </div>
-            <div className="input-group">
-              <label>Fat (g)</label>
-              <input
-                type="text"
-                inputMode="numeric"
-                value={goals.fat === 0 ? '' : String(goals.fat)}
-                onChange={(e) => {
-                  const val = e.target.value.replace(/\D/g, '');
-                  updateGoals('fat', parseInt(val) || 0);
-                }}
-                disabled={goals.mode === 'auto'}
-              />
-            </div>
-            <div className="input-group">
-              <label>Workouts Per Week</label>
-              <input
-                type="text"
-                inputMode="numeric"
-                value={goals.workoutsPerWeek === 0 ? '' : String(goals.workoutsPerWeek)}
-                onChange={(e) => {
-                  const val = e.target.value.replace(/\D/g, '');
-                  updateGoals('workoutsPerWeek', parseInt(val) || 0);
-                }}
-              />
-            </div>
-            <div className="input-group">
-              <label>Workout Split</label>
-              <select
-                value={settings.split}
-                onChange={(e) => {
-                  const updated = {
-                    ...settings,
-                    split: e.target.value,
-                  };
-                  setSettings(updated);
-                  saveSettings(updated);
-                }}
-              >
-                {Object.entries(SPLITS).map(([key, { label }]) => (
-                  <option key={key} value={key}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-            </div>
+            {usesFitness && (
+              <>
+                <div className="input-group">
+                  <label>Workouts Per Week</label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={goals.workoutsPerWeek === 0 ? '' : String(goals.workoutsPerWeek)}
+                    onChange={(e) => {
+                      const val = e.target.value.replace(/\D/g, '');
+                      updateGoals('workoutsPerWeek', parseInt(val) || 0);
+                    }}
+                  />
+                </div>
+                <div className="input-group">
+                  <label>Workout Split</label>
+                  <select
+                    value={settings.split}
+                    onChange={(e) => updateSettings({ split: e.target.value })}
+                  >
+                    {Object.entries(SPLITS).map(([key, { label }]) => (
+                      <option key={key} value={key}>
+                        {label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </>
+            )}
           </div>
         </div>
       )}

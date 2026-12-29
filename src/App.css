@@ -17,6 +17,7 @@
   --protein: #c4a46e;
   --carbs: #6ea5c8;
   --fat: #c86ea5;
+  --water: #4ab8d8;
   --danger: #d44a4a;
   --danger-dim: rgba(212, 74, 74, 0.12);
   --border: #2a2923;
@@ -3234,4 +3235,107 @@ select {
 
 .history-list {
   margin-top: 14px;
+}
+
+/* ─── Card Grid (Overview, Progress) ─── */
+
+.card-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.grid-cell {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.grid-cell.full {
+  grid-column: 1 / -1;
+}
+
+.grid-cell > * {
+  flex: 1;
+  margin-bottom: 0;
+}
+
+/* A card with nothing to show doesn't leave a gap */
+.grid-cell:empty {
+  display: none;
+}
+
+/* Coming back to a page shouldn't replay its entrance */
+.no-enter,
+.no-enter .card,
+.no-enter .card-hero,
+.no-enter .card-stat {
+  animation: none;
+}
+
+.display-number.accent {
+  color: var(--accent);
+}
+
+.card-note {
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.range-pills {
+  margin-bottom: 16px;
+}
+
+.progress-page .page-title {
+  margin-bottom: 18px;
+}
+
+.focus-picker {
+  margin-bottom: 12px;
+}
+
+.focus-note {
+  font-size: 13px;
+}
+
+/* ─── Welcome ─── */
+
+.welcome-page {
+  padding-top: calc(48px + var(--safe-top));
+}
+
+.welcome-choice {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  width: 100%;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.welcome-icon {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 12px;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.welcome-text {
+  display: flex;
+  flex-direction: column;
+}
+
+.welcome-title {
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.welcome-hint {
+  color: var(--text-muted);
+  font-size: 14px;
 }

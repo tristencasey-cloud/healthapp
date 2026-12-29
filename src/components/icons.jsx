@@ -89,3 +89,23 @@ export function CheckIcon({ size = 14, color = 'currentColor' }) {
     </svg>
   );
 }
+
+export function ProgressIcon({ size = 24, color = 'currentColor' }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke={color}
+      strokeWidth="1.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <line x1="5" y1="20" x2="5" y2="14" />
+      <line x1="12" y1="20" x2="12" y2="10" />
+      <line x1="19" y1="20" x2="19" y2="5" />
+      <polyline points="3,9 9,5 13,6 18,2" />
+    </svg>
+  );
+}

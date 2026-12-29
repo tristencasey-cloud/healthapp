@@ -252,6 +252,14 @@ export async function getAllWaterLogs() {
   return (await getDB()).getAll('waterLogs');
 }
 
+// ─── First Run ───
+
+export async function hasAnyLogs() {
+  const db = await getDB();
+  const counts = await Promise.all([...db.objectStoreNames].map((name) => db.count(name)));
+  return counts.some((count) => count > 0);
+}
+
 // ─── Backup ───
 
 // Replaces everything in one transaction. If any row is bad the whole thing is

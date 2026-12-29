@@ -1,38 +1,31 @@
-import { OverviewIcon, FitnessIcon, DietIcon } from './icons';
+import { TAB_LABELS } from '../utils/features';
+import { OverviewIcon, FitnessIcon, DietIcon, ProgressIcon } from './icons';
 
-const tabs = [
-  {
-    id: 'overview',
-    label: 'Overview',
-    Icon: OverviewIcon,
-  },
-  {
-    id: 'fitness',
-    label: 'Fitness',
-    Icon: FitnessIcon,
-  },
-  {
-    id: 'diet',
-    label: 'Diet',
-    Icon: DietIcon,
-  },
-];
+const ICONS = {
+  overview: OverviewIcon,
+  fitness: FitnessIcon,
+  diet: DietIcon,
+  progress: ProgressIcon,
+};
 
-export default function BottomNav({ active, onChange }) {
+export default function BottomNav({ tabs, active, onChange }) {
   return (
     <nav className="bottom-nav">
-      {tabs.map((tab) => (
-        <button
-          key={tab.id}
-          className={`nav-tab ${active === tab.id ? 'active' : ''}`}
-          onClick={() => onChange(tab.id)}
-        >
-          <span className="nav-icon">
-            <tab.Icon size={24} />
-          </span>
-          <span className="nav-label">{tab.label}</span>
-        </button>
-      ))}
+      {tabs.map((id) => {
+        const Icon = ICONS[id];
+        return (
+          <button
+            key={id}
+            className={`nav-tab ${active === id ? 'active' : ''}`}
+            onClick={() => onChange(id)}
+          >
+            <span className="nav-icon">
+              <Icon size={24} />
+            </span>
+            <span className="nav-label">{TAB_LABELS[id]}</span>
+          </button>
+        );
+      })}
     </nav>
   );
 }

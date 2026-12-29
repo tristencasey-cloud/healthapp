@@ -12,7 +12,7 @@ import {
   saveTemplate,
   deleteTemplate,
 } from '../db';
-import { getSettings } from '../storage';
+import { useSettings } from '../settings';
 import { showToast } from '../components/Toast';
 import { localDateStr, formatDateFull, formatDate, formatDuration } from '../utils/helpers';
 import { SPLITS } from '../utils/splits';
@@ -49,6 +49,7 @@ function readSavedTimer() {
 }
 
 export default function Fitness() {
+  const { settings } = useSettings();
   const [date, setDate] = useState(localDateStr());
   // date stays null until the first load, which blocks saves over an unread log
   const [workout, setWorkout] = useState({
@@ -58,7 +59,6 @@ export default function Fitness() {
   });
   const [exerciseNames, setExerciseNames] = useState([]);
   const [section, setSection] = useState('lifts');
-  const [settings, setSettings] = useState(getSettings());
   const [splitDay, setSplitDay] = useState(null);
   const [showLiftForm, setShowLiftForm] = useState(false);
   const [liftExercise, setLiftExercise] = useState('');
@@ -117,7 +117,6 @@ export default function Fitness() {
     loadExerciseNames();
     loadCardioTypes();
     loadTemplates();
-    setSettings(getSettings());
     setShowManualTime(false);
     setManualMinutes('');
     // Open editors point at a row index on the day being left

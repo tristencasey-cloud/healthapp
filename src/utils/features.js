@@ -1,0 +1,50 @@
+// What the user chose to use. Turning something off only hides it, the data stays.
+
+export const FOCUS_OPTIONS = [
+  { key: 'both', label: 'Both' },
+  { key: 'fitness', label: 'Fitness' },
+  { key: 'diet', label: 'Diet' },
+];
+
+export const TAB_LABELS = {
+  overview: 'Overview',
+  fitness: 'Fitness',
+  diet: 'Diet',
+  progress: 'Progress',
+};
+
+// area is 'fitness', 'diet', or 'any' for things like body weight
+export function usesArea(settings, area) {
+  return area === 'any' || settings.focus === 'both' || settings.focus === area;
+}
+
+export function visibleTabs(settings) {
+  const order = settings.tabOrder.filter((id) => TAB_LABELS[id]);
+  const missing = Object.keys(TAB_LABELS).filter((id) => !order.includes(id));
+  return [...order, ...missing].filter(
+    (id) => (id !== 'fitness' && id !== 'diet') || usesArea(settings, id)
+  );
+}
+
+export const SECTIONS = [
+  { key: 'cardio', area: 'fitness', label: 'Cardio' },
+  { key: 'timer', area: 'fitness', label: 'Workout timer' },
+  { key: 'templates', area: 'fitness', label: 'Templates' },
+  { key: 'water', area: 'diet', label: 'Water' },
+  { key: 'paste', area: 'diet', label: 'Paste from Claude' },
+];
+
+export function showsSection(settings, key) {
+  const section = SECTIONS.find((s) => s.key === key);
+  return usesArea(settings, section.area) && !settings.hiddenSections.includes(key);
+}
+
+// Cards that fit what the user tracks. Optional ones start out under "Add cards".
+export function availableCards(cards, settings) {
+  return cards
+    .filter(
+      (card) =>
+        usesArea(settings, card.area) && (!card.section || showsSection(settings, card.section))
+    )
+    .map((card) => (card.optionalIn === settings.focus ? { ...card, optional: true } : card));
+}

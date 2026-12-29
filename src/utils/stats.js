@@ -1,4 +1,5 @@
 import { daysAgo } from './helpers';
+import { countSets } from './workouts';
 
 export const NUTRIENTS = [
   { key: 'calories', label: 'Calories', unit: 'cal', color: 'var(--accent)' },
@@ -9,6 +10,39 @@ export const NUTRIENTS = [
 
 const average = (values) =>
   values.length > 0 ? values.reduce((sum, v) => sum + v, 0) / values.length : null;
+
+// Consecutive days ending today. Today only counts once something is logged, so
+// a streak doesn't read 0 every morning. isGrace(day) marks a day that keeps the
+// streak going without being active itself, but not two in a row.
+function streakEndingToday(isActive, isGrace = () => false) {
+  let ago = isActive(daysAgo(0)) || isGrace(daysAgo(0)) ? 0 : 1;
+  let count = 0;
+  let graceInARow = 0;
+  for (; ; ago++) {
+    const day = daysAgo(ago);
+    if (isActive(day)) graceInARow = 0;
+    else if (isGrace(day) && graceInARow === 0) graceInARow = 1;
+    else return count;
+    count++;
+  }
+}
+
+export const isWorkout = (log) => log.lifts?.length > 0 || log.cardio?.length > 0;
+
+// A day tagged Rest keeps a workout streak going
+export function workoutStreak(workoutLogs) {
+  const active = new Set(workoutLogs.filter(isWorkout).map((log) => log.date));
+  const rest = new Set(workoutLogs.filter((log) => log.splitDay === 'Rest').map((l) => l.date));
+  return streakEndingToday(
+    (day) => active.has(day),
+    (day) => rest.has(day)
+  );
+}
+
+export function foodStreak(foodLogs) {
+  const days = new Set(foodLogs.map((food) => food.date));
+  return streakEndingToday((day) => days.has(day));
+}
 
 // { date: { calories, protein, carbs, fat } } for every day with food logged
 export function dailyTotals(foodLogs) {
@@ -35,13 +69,13 @@ export function dateRange(count, end = 0) {
 
 function summarize(dates, totals, workoutLogs, bodyStats) {
   const inRange = new Set(dates);
+  const workouts = workoutLogs.filter((log) => inRange.has(log.date) && isWorkout(log));
   return {
     daysLogged: dates.filter((d) => totals[d]).length,
     calories: averageOf(totals, dates, 'calories'),
     protein: averageOf(totals, dates, 'protein'),
-    workouts: workoutLogs.filter(
-      (log) => inRange.has(log.date) && (log.lifts?.length > 0 || log.cardio?.length > 0)
-    ).length,
+    workouts: workouts.length,
+    sets: workouts.flatMap((log) => log.lifts || []).reduce((sum, l) => sum + countSets(l), 0),
     weight: average(bodyStats.filter((s) => s.weight && inRange.has(s.date)).map((s) => s.weight)),
   };
 }

@@ -59,6 +59,13 @@ export function saveGoals(goals) {
   setJSON(KEYS.GOALS, goals);
 }
 
+// False only on a brand new install
+export function hasSavedAnything() {
+  // Other sites on the same github.io address share localStorage, so check our keys
+  const ours = [...Object.values(KEYS), 'lastSeenVersion', 'lastExportDate', 'profilePhoto'];
+  return ours.some((key) => localStorage.getItem(key) !== null);
+}
+
 export function getProfilePhoto() {
   return localStorage.getItem('profilePhoto') || null;
 }
@@ -83,6 +90,16 @@ const DEFAULT_SETTINGS = {
   theme: 'dark',
   split: 'none',
   accentColor: '#e8734a',
+  focus: 'both', // both | fitness | diet
+  tabOrder: ['overview', 'fitness', 'diet', 'progress'],
+  startTab: 'overview',
+  progressArea: 'fitness', // which half of Progress was open last
+  hiddenSections: [], // keys from SECTIONS in utils/features.js
+  hiddenNutrients: [], // protein | carbs | fat
+  layouts: {}, // per page, see utils/layout.js
+  exerciseMuscles: {}, // fixes for muscles the app guessed wrong, by exerciseKey
+  setTargets: {}, // weekly sets per muscle, when it isn't the default
+  liftGoals: {}, // goal one-rep max by exerciseKey
 };
 
 export function getSettings() {
