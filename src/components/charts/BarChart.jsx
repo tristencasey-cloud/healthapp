@@ -1,17 +1,10 @@
 import { useRef } from 'react';
+import { compact } from '../../utils/format';
+import { axisTicks } from './axis';
 
-// Rounds the top of the axis up to a clean number with 2 to 4 even steps
-function axisTicks(max) {
-  const rough = (max || 1) / 3;
-  const power = 10 ** Math.floor(Math.log10(rough));
-  const step = [1, 2, 2.5, 5, 10].map((n) => n * power).find((n) => n >= rough);
-  const count = Math.ceil(max / step) || 1;
-  return Array.from({ length: count + 1 }, (_, i) => i * step);
-}
-
-// One bar per day. Tap or drag across to pick one. data: [{ date, value, label }],
-// where value is null for a day with nothing logged.
-export default function BarChart({ data, goal, color, selected, onSelect, description }) {
+// Tap or drag across to pick a bar. data: [{ date, value, label }], where date is
+// the first day the bar covers and value is null when nothing was logged.
+export default function BarChart({ data, goal = 0, color, selected, onSelect, description }) {
   const plotRef = useRef(null);
   const ticks = axisTicks(Math.max(goal, ...data.map((d) => d.value || 0)));
   const top = ticks[ticks.length - 1];
@@ -38,12 +31,13 @@ export default function BarChart({ data, goal, color, selected, onSelect, descri
       <div className="bar-chart-axis" aria-hidden="true">
         {ticks.map((t) => (
           <span key={t} style={{ bottom: pct(t) }}>
-            {t.toLocaleString()}
+            {compact(t)}
           </span>
         ))}
       </div>
       <div
         ref={plotRef}
+        data-no-swipe
         className={`bar-chart-plot${data.length > 40 ? ' dense' : ''}`}
         role="group"
         aria-label={description}

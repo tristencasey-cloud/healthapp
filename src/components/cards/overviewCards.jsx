@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { CheckIcon } from '../icons';
 import Card from '../Card';
 import ProgressBar from '../ProgressBar';
-import Sparkline from '../Sparkline';
+import Sparkline from '../charts/Sparkline';
 import WeekCard from '../WeekCard';
 import { getProfile } from '../../storage';
 import { useSettings } from '../../settings';

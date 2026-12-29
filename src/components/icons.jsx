@@ -109,3 +109,20 @@ export function ProgressIcon({ size = 24, color = 'currentColor' }) {
     </svg>
   );
 }
+
+export function BackIcon({ size = 24, color = 'currentColor' }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke={color}
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <polyline points="15,5 8,12 15,19" />
+    </svg>
+  );
+}

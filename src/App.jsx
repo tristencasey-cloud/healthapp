@@ -11,6 +11,8 @@ import Diet from './pages/Diet';
 import Progress from './pages/Progress';
 import Profile from './pages/Profile';
 import Changelog from './pages/Changelog';
+import ExercisePage from './pages/ExercisePage';
+import MusclePage from './pages/MusclePage';
 import Welcome from './pages/Welcome';
 import { VERSION, VERSION_LABEL } from './utils/changelog';
 import { visibleTabs } from './utils/features';
@@ -21,7 +23,12 @@ import './App.css';
 const TAB_PAGES = { overview: Overview, fitness: Fitness, diet: Diet, progress: Progress };
 
 // Full pages that open on top of a tab
-const PAGES = { settings: Profile, changelog: Changelog };
+const PAGES = {
+  settings: Profile,
+  changelog: Changelog,
+  muscle: MusclePage,
+  exercise: ExercisePage,
+};
 
 // Horizontal drags in here belong to the element, not to tab switching
 const NO_SWIPE = 'input, textarea, select, .recent-foods, [data-no-swipe]';

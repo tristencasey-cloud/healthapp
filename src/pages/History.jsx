@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import BarChart from '../components/BarChart';
+import BarChart from '../components/charts/BarChart';
 import { getAllFoodLogs } from '../db';
 import { getGoals } from '../storage';
 import { formatDate, formatDateFull, localDateStr } from '../utils/helpers';

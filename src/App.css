@@ -19,6 +19,11 @@
   --fat: #c86ea5;
   --water: #4ab8d8;
   --danger: #d44a4a;
+  --up: #3f9bd1;
+  --down: #e07a3f;
+  --steady: #8a8578;
+  --muscle: #35342d;
+  --body: #26251f;
   --danger-dim: rgba(212, 74, 74, 0.12);
   --border: #2a2923;
   --border-light: #353429;
@@ -2962,7 +2967,7 @@ select {
   flex: 1;
 }
 .sort-pill {
-  background: var(--bg-elevated);
+  background: var(--bg-card);
   border: 1px solid var(--border);
   border-radius: 20px;
   padding: 5px 12px;
@@ -3282,8 +3287,22 @@ select {
   font-size: 13px;
 }
 
-.range-pills {
-  margin-bottom: 16px;
+/* Pills scroll sideways when they don't fit */
+.pills {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 14px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.pills::-webkit-scrollbar {
+  display: none;
+}
+
+.pills .sort-pill {
+  flex-shrink: 0;
+  min-height: 34px;
 }
 
 .progress-page .page-title {
@@ -3338,4 +3357,501 @@ select {
 .welcome-hint {
   color: var(--text-muted);
   font-size: 14px;
+}
+
+/* ─── Charts ─── */
+
+.readout-value {
+  font-size: 32px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  line-height: 1.15;
+}
+
+.readout-note {
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.line-chart {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 4px 8px;
+  margin-top: 16px;
+}
+
+.line-chart-axis {
+  position: relative;
+  width: 34px;
+}
+
+.line-chart-axis span {
+  position: absolute;
+  right: 0;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  transform: translateY(-50%);
+}
+
+.line-chart-plot {
+  min-width: 0;
+  cursor: pointer;
+  touch-action: pan-y;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.line-chart-plot svg {
+  display: block;
+  overflow: visible;
+}
+
+.line-chart-labels {
+  display: flex;
+  grid-column: 2;
+  justify-content: space-between;
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+.chart-grid {
+  stroke: var(--border);
+}
+
+.chart-goal {
+  stroke: var(--text-muted);
+  stroke-dasharray: 6 4;
+  stroke-width: 1.5;
+}
+
+.chart-line {
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 2;
+}
+
+.chart-dot {
+  fill: var(--text-muted);
+  opacity: 0.7;
+}
+
+.chart-mark {
+  fill: var(--bg-card);
+  stroke-width: 2;
+}
+
+.chart-cursor {
+  stroke: var(--text-muted);
+}
+
+.chart-end {
+  stroke: var(--bg-card);
+  stroke-width: 2;
+}
+
+.chart-empty {
+  padding: 20px 0;
+  color: var(--text-muted);
+  font-size: 14px;
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  margin-top: 12px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.legend:empty {
+  display: none;
+}
+
+.legend-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.swatch {
+  flex-shrink: 0;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+}
+
+.ring {
+  width: 10px;
+  height: 10px;
+  border: 2px solid var(--accent);
+  border-radius: 50%;
+}
+
+/* ─── Body Map ─── */
+
+.body-map {
+  display: flex;
+  gap: 12px;
+  justify-content: center;
+}
+
+.body-map svg {
+  display: block;
+  flex: 1;
+  min-width: 0;
+  max-height: 400px;
+}
+
+.body-rest {
+  fill: var(--body);
+}
+
+.body-muscle {
+  fill: var(--muscle);
+  transition: fill 0.25s;
+}
+
+/* The see-through edge makes thin muscles easier to hit */
+.body-muscle.tappable {
+  cursor: pointer;
+  pointer-events: all;
+  stroke: transparent;
+  stroke-width: 14;
+}
+
+.body-muscle.tappable:active {
+  filter: brightness(1.35);
+}
+
+.body-map + .legend {
+  justify-content: center;
+}
+
+.muscle-list {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 16px;
+  margin-top: 14px;
+}
+
+.muscle-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 40px;
+  border: none;
+  border-bottom: 1px solid var(--border);
+  background: none;
+  color: var(--text);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.muscle-name {
+  flex: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.muscle-value {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.muscle-target {
+  color: var(--text-muted);
+  font-weight: 400;
+}
+
+.card-footnote {
+  margin-top: 12px;
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.unmatched {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  width: 100%;
+  margin-top: 12px;
+  padding: 12px 14px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: var(--bg-input);
+  color: var(--text);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.unmatched-action,
+.text-btn {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.text-btn {
+  flex-shrink: 0;
+  padding: 6px 0;
+  border: none;
+  background: none;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+/* ─── Muscle and Exercise Pages ─── */
+
+.page-header {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 16px;
+}
+
+.page-back {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin-left: -12px;
+  border: none;
+  background: none;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.muscle-hero {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  margin-bottom: 20px;
+}
+
+.muscle-hero .body-map {
+  flex: 0 0 150px;
+}
+
+.muscle-facts {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.muscle-facts dt {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.muscle-facts dd::first-letter {
+  text-transform: uppercase;
+}
+
+.muscle-facts dd {
+  font-size: 17px;
+  font-weight: 700;
+}
+
+.stepper {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  color: var(--text-muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+
+.stepper button {
+  width: 36px;
+  height: 36px;
+  border: none;
+  background: none;
+  color: var(--accent);
+  font-size: 20px;
+  cursor: pointer;
+}
+
+.link-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 10px 0;
+  border: none;
+  border-bottom: 1px solid var(--border);
+  background: none;
+  color: var(--text);
+  text-align: left;
+  cursor: pointer;
+}
+
+.link-row:last-child {
+  border-bottom: none;
+}
+
+.link-main {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.link-title {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.link-note {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.link-value {
+  flex-shrink: 0;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.muscle-editor {
+  margin-bottom: 16px;
+}
+
+.muscle-editor-summary {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  color: var(--text-muted);
+  font-size: 14px;
+}
+
+.muscle-editor-summary strong {
+  color: var(--text);
+}
+
+.muscle-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.muscle-option {
+  min-height: 38px;
+  padding: 0 14px;
+  border: 1px solid var(--border-light);
+  border-radius: 20px;
+  background: none;
+  color: var(--text-muted);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.muscle-option.main {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--text);
+}
+
+.muscle-option.helper {
+  border-color: var(--accent);
+  border-style: dashed;
+  color: var(--text);
+}
+
+.goal-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+  font-size: 14px;
+}
+
+.goal-row input {
+  width: 96px;
+  margin-left: auto;
+  text-align: right;
+}
+
+.goal-message {
+  margin-top: 10px;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.rep-bests {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.rep-best {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  min-width: 84px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-input);
+}
+
+.rep-best-weight {
+  font-size: 20px;
+  font-weight: 700;
+}
+
+.rep-best-reps {
+  font-size: 13px;
+}
+
+.rep-best-date {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.session-row {
+  display: flex;
+  flex-direction: column;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.session-row:last-of-type {
+  border-bottom: none;
+}
+
+.session-date {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
+.session-sets {
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+
+.pr-tag {
+  margin-left: 8px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 11px;
+  font-weight: 700;
 }

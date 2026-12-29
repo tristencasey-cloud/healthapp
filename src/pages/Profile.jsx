@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import Cropper from 'react-easy-crop';
 import { showToast } from '../components/Toast';
-import Sparkline from '../components/Sparkline';
+import Sparkline from '../components/charts/Sparkline';
 import {
   getAllWorkoutLogs,
   getAllFoodLogs,

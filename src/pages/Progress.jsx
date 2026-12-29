@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import CardGrid from '../components/CardGrid';
+import Pills from '../components/Pills';
 import { DIET_CARDS, FITNESS_CARDS } from '../components/cards/progressCards';
 import { useSettings } from '../settings';
 import { useHistory } from '../useHistory';
@@ -34,17 +35,7 @@ export default function Progress({ onOpen }) {
           ))}
         </div>
       )}
-      <div className="progress-sort-pills range-pills">
-        {RANGES.map(({ key, label }) => (
-          <button
-            key={key}
-            className={`sort-pill ${range === key ? 'active' : ''}`}
-            onClick={() => setRange(key)}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
+      <Pills options={RANGES} value={range} onChange={setRange} className="range-pills" />
       {history && (
         <CardGrid
           key={areaKey}
