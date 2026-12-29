@@ -3,6 +3,11 @@ export const CHANGELOG = [
     version: '0.9.6',
     date: 'Dec 29, 2026',
     changes: [
+      'Save foods as a meal, from your log or a Claude paste, and log it again with one tap in the Library',
+      'Search packaged foods by brand, with the serving size from the label',
+      'Templates start with the sets and weights from last time, and Add Exercise can reuse them too',
+      'Overview has a summary of your last 7 days next to the 7 before',
+      'New History screen: calories and macros per day for 7, 30 or 90 days. Tap the summary to open it',
       'Fixed the blur at the top of the screen: the header now stays in place instead of letting the page scroll behind the clock',
     ],
   },

@@ -8,8 +8,8 @@ Personal health and fitness PWA built with React + Vite. Designed to feel like a
 - **Framework**: React 18 with Vite
 - **Data**: IndexedDB via `idb` library (persistent data), localStorage (settings/profile)
 - **PWA**: `vite-plugin-pwa` handles manifest.json and service worker generation
-- **Deployment**: GitHub Pages via `gh-pages` package
-- **API**: USDA FoodData Central (personal API key in `src/utils/usda.js`; it ships in the bundle, so it is public) for food search — SR Legacy data only
+- **Deployment**: GitHub Actions publishes to GitHub Pages on every push to `main`
+- **API**: USDA FoodData Central (personal API key in `src/utils/usda.js`; it ships in the bundle, so it is public) for food search: SR Legacy (basic foods) and Branded (packaged)
 - **Styling**: Plain CSS with CSS variables, dark mode only, mobile-first
 
 ## Project Structure
@@ -17,21 +17,25 @@ Personal health and fitness PWA built with React + Vite. Designed to feel like a
 ```
 healthapp/
 ├── public/                   # PWA icons (180, 192, 512)
-├── scripts/
-│   └── check-pushed.mjs      # Stops `npm run deploy` if source isn't committed and pushed
+├── .github/workflows/
+│   └── deploy.yml            # Lints, builds and publishes when main changes
 ├── src/
 │   ├── components/
+│   │   ├── BarChart.jsx      # Daily bars with a goal line, tap or drag to pick a day
 │   │   ├── BottomNav.jsx     # 3-tab bottom navigation
 │   │   ├── icons.jsx         # SVG icon components
 │   │   ├── PasteMeal.jsx     # Paste, review and log a meal estimate copied from Claude
 │   │   ├── ProgressBar.jsx   # Progress bar; clampAtGoal stops it turning red past the goal
+│   │   ├── SaveMeal.jsx      # Pick foods from the day's log and save them as a meal
 │   │   ├── Sparkline.jsx     # SVG sparkline chart
-│   │   └── Toast.jsx         # showToast(message, type) + ToastContainer
+│   │   ├── Toast.jsx         # showToast(message, type) + ToastContainer
+│   │   └── WeekCard.jsx      # Last 7 days summary on Overview
 │   ├── pages/
 │   │   ├── Overview.jsx      # Dashboard with daily summary
 │   │   ├── Fitness.jsx       # Lifts, cardio, timer, templates, progress
 │   │   ├── Diet.jsx          # Food logging, search, library, water
 │   │   ├── Profile.jsx       # Settings, goals, body stats, photos, backup
+│   │   ├── History.jsx       # Daily calories and macros, opened from the weekly card
 │   │   └── Changelog.jsx     # "What's New" screen (tap the version in the header)
 │   ├── utils/
 │   │   ├── backup.js         # Parses backup files and repairs broken v0.9.0-0.9.3 ones
@@ -39,9 +43,10 @@ healthapp/
 │   │   ├── helpers.js        # Dates, durations, image compression
 │   │   ├── mealPaste.js      # Parses a pasted meal; holds the Claude Project instructions
 │   │   ├── splits.js         # SPLITS constant
+│   │   ├── stats.js          # Daily totals, averages and the 7 day summary
 │   │   ├── tdee.js           # Mifflin-St Jeor TDEE and auto goals
 │   │   ├── usda.js           # USDA search and serving sizes
-│   │   └── workouts.js       # Max weight, volume, exercise matching, muscle groups
+│   │   └── workouts.js       # Max weight, volume, last sets, exercise matching, muscle groups
 │   ├── db.js                 # IndexedDB setup and all CRUD operations
 │   ├── storage.js            # localStorage helpers
 │   ├── App.jsx               # App shell: tabs, header, swipe navigation
@@ -57,7 +62,7 @@ healthapp/
 
 ### IndexedDB (via `idb`)
 
-Six object stores in a database called `healthapp` (current `DB_VERSION = 3`):
+Seven object stores in a database called `healthapp` (current `DB_VERSION = 4`):
 
 - **workoutLogs** (keyPath: `date` as YYYY-MM-DD)
   - `date`: string
@@ -69,7 +74,7 @@ Six object stores in a database called `healthapp` (current `DB_VERSION = 3`):
 - **foodLogs** (keyPath: auto-increment `id`, indexed by `date`)
   - `date`: string (YYYY-MM-DD)
   - `name`, `calories`, `protein`, `carbs`, `fat`: number
-  - `source`: "api" | "manual" | "library" | "claude"
+  - `source`: "api" | "manual" | "library" | "claude" | "meal"
 
 - **foodLibrary** (keyPath: auto-increment `id`, indexed by `name`)
   - `name`, `calories`, `protein`, `carbs`, `fat`: number
@@ -88,6 +93,11 @@ Six object stores in a database called `healthapp` (current `DB_VERSION = 3`):
 - **workoutTemplates** (keyPath: auto-increment `id`) — added in DB_VERSION 3
   - `name`: string
   - `exercises`: same shape as `lifts`
+  - `createdDate`: ISO string
+
+- **savedMeals** (keyPath: auto-increment `id`), added in DB_VERSION 4
+  - `name`: string
+  - `foods`: array of `{ name, calories, protein, carbs, fat }`
   - `createdDate`: ISO string
 
 ### localStorage
@@ -115,6 +125,8 @@ Key functions beyond basic CRUD:
 - `getAllTemplates()` — all saved workout templates
 - `saveTemplate(template)` — add new template (omit `id`) or update existing (include `id`)
 - `deleteTemplate(id)` — delete a template by id
+- `addFoodLogs(entries, meal?)` — log several foods in one transaction, and save them as a meal if one is passed
+- `getAllMeals()` / `saveMeal({ name, foods })` / `deleteMeal(id)` — saved meals
 - `updateFoodLog(entry)` — update an existing food log entry in-place via `db.put` (entry must include `id`)
 
 ## Navigation
@@ -150,14 +162,20 @@ Three main tabs via bottom nav: Overview, Fitness, Diet. Profile/Settings access
 ## Diet Page (`src/pages/Diet.jsx`)
 
 ### Search
-- Uses USDA FoodData Central API, **SR Legacy data type only** (Foundation returns 404 on individual endpoint)
-- Search endpoint: `GET /fdc/v1/foods/search?dataType=SR%20Legacy&...`
+- `searchFoods(query, type)`: `'basic'` is SR Legacy (Foundation returns 404 on individual endpoint), `'packaged'` is Branded
+- Basic search endpoint: `GET /fdc/v1/foods/search?dataType=SR%20Legacy&...`
 - Results are re-ranked client-side: terms matching the main food name (before the first comma) are weighted 2× vs terms anywhere in the description; shorter descriptions preferred
 - 8-second timeout via `AbortController`; retries once unless it was a rate limit or bad key
 - Handle `data.error.code === 'OVER_RATE_LIMIT'` from API response body (returns 200 with error object, not a non-2xx status)
 
+### Packaged Search
+- Every word is sent as required (`+quest +bar`). Without that USDA returns anything matching one word. `requireAllWords=true` isn't the same: it misses words split between the name and the brand. If nothing matches, it retries without the `+`
+- The serving comes from the search result (`servingSize`, `servingSizeUnit`, `householdServingFullText`), so there's no second request. Units are messy: `GRM`, `MLT`, `ONZ`, `OZA`, and `MG` really means grams
+- Values are per 100g or 100ml and stay unrounded until they're scaled to a serving
+- Entries with missing calories or more than 910 per 100g are dropped, and repeat listings are merged (`productKey`)
+
 ### Serving Units
-- On food selection, fetches `GET /fdc/v1/food/{fdcId}` to get `foodPortions`
+- On basic food selection, fetches `GET /fdc/v1/food/{fdcId}` to get `foodPortions`
 - `foodPortions` structure: `{ amount, modifier, gramWeight }` — label is `"${amount} ${modifier}"` (e.g. "1 large", "1 cup")
 - Always appends `{ label: 'g', grams: 1 }` as final fallback option
 - Serving multiplier: `(servingQty × selectedMeasure.grams) / 100`
@@ -175,7 +193,11 @@ Three main tabs via bottom nav: Overview, Fitness, Diet. Profile/Settings access
 - `CLAUDE_INSTRUCTIONS` in `mealPaste.js` sets the format: `Food (portion) | 000 cal | 00 P | 00 C | 00 F`. `parseMeal` also reads tables and plain "280 cal, 52g protein" lines. Change the two together
 - Reads the clipboard on tap; if iOS blocks it or nothing parses, a text box opens instead
 - Nothing is logged until it's reviewed. Rows that can't be read are listed, not dropped
-- `addFoodLogs(entries)` saves the whole meal in one transaction
+- `addFoodLogs(entries, meal)` saves it all in one transaction. "Save as a meal too" passes the meal
+
+### Saved Meals
+- "Save as meal" on the Log tab saves checked foods from that day. Saved meals sit at the top of the Library tab
+- Tapping one logs each food separately on the day on screen. Names must be unique
 
 ### Food Log Inline Edit
 - Tapping a logged food item's content area toggles an inline edit form below it
@@ -229,6 +251,8 @@ Three tabs: **Lifts**, **Cardio**, **Progress**.
 ### Templates
 - Template tiles show when no lifts are logged; once lifts exist they sit behind the "Templates" button
 - Tapping one opens a checklist of exercises to add. Checks are keyed by position
+- Each exercise starts with the sets from the last session before the day on screen (`lastSets`), or the template's own sets if it's never been logged
+- "Use these sets" on the Add Exercise hint adds last time's sets and opens the set editor
 - "Save as Template" saves today's lifts
 
 ### Progress Tab
@@ -242,6 +266,11 @@ Three tabs: **Lifts**, **Cardio**, **Progress**.
 - Counts consecutive days with lifts or cardio. Food doesn't count
 - A day tagged Rest keeps the streak going, but two in a row ends it
 - If nothing is logged today yet, counting starts from yesterday
+
+### Last 7 Days
+- `weekSummary()` in `stats.js`: the last 7 full days next to the 7 before. Today is left out because it isn't over
+- Averages skip days with no food logged. The Consistency card is separate and counts the calendar week from Sunday
+- Tapping the card opens History (state in `App.jsx`, like Changelog). Its goal line is the current goal, since old goals aren't stored
 
 ### Weight Trend
 - Shows the latest weigh-in no matter how old; the chart covers the last 30 days
@@ -257,7 +286,7 @@ Three tabs: **Lifts**, **Cardio**, **Progress**.
 ### Customization Tab
 - Accent color: presets (`ACCENT_PRESETS`), native color picker, hex input. `applyAccent` in `App.jsx` sets `--accent`, `--accent-soft` and `--accent-glow`, and runs before first render
 - Profile photo with crop (`react-easy-crop`)
-- Export/import: one JSON file with all six stores plus profile, goals, settings and profile photo
+- Export/import: one JSON file with all seven stores plus profile, goals, settings and profile photo. Backups from before v0.9.6 have no `savedMeals`, so importing one leaves saved meals alone
 
 ### Body Weight Log
 - Date picker (defaults to today via `localDateStr()`, capped at today via `max` attribute)
@@ -273,12 +302,13 @@ npm install
 npm start       # dev server at localhost:5173 (or 5174 if 5173 is in use)
 npm run build   # production build to dist/
 npm run lint    # eslint
-npm run deploy  # deploy to GitHub Pages (needs everything committed and pushed)
 ```
 
 ## Deployment Notes
 
-- `npm run deploy` uploads only the built app to the `gh-pages` branch. The source has to be pushed to `main` separately. v0.8.5 through v0.9.3 were deployed without that, and their source had to be recovered from the bundle
+- Anything pushed to `main` goes live through `.github/workflows/deploy.yml`. Keep unfinished work on a branch
+- The repo's Settings → Pages → Source has to be "GitHub Actions". The old `gh-pages` branch isn't used anymore
+- v0.8.5 through v0.9.3 were deployed by hand without pushing the source, and it had to be recovered from the bundle. Don't bring back a manual deploy
 - For a release, add an entry with the version and date to the top of `src/utils/changelog.js` and match the version in `package.json`. The header label (`v0.9.4-12.23`) comes from that entry
 
 - `base` in vite.config.js is set to `/healthapp/` — change this to match your GitHub repo name
@@ -291,6 +321,6 @@ npm run deploy  # deploy to GitHub Pages (needs everything committed and pushed)
 - Exercise autocomplete is basic substring matching
 - Swiping changes tabs, not dates
 - Progress photo storage uses base64 in IndexedDB which can get heavy over time
-- USDA SR Legacy doesn't include branded/packaged foods — consider adding a branded food search toggle
+- Packaged food data comes from USDA label submissions, so some entries are old or wrong
 - Gram presets (100g, 150g, 200g, 1oz quick-fill buttons) not yet implemented on the serving input
 - Food log edit only supports name + macros; changing the date requires delete + re-add
