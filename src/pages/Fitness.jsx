@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import Sparkline from '../components/charts/Sparkline';
 import {
   getWorkoutLog,
   getAllExerciseNames,
@@ -15,17 +14,9 @@ import {
 import { useSettings } from '../settings';
 import { showToast } from '../components/Toast';
 import { localDateStr, formatDateFull, formatDate, formatDuration } from '../utils/helpers';
+import { showsSection } from '../utils/features';
 import { SPLITS } from '../utils/splits';
-import {
-  MUSCLE_GROUP_ORDER,
-  buildExerciseMap,
-  exerciseKey,
-  getLiftVolume,
-  getMuscleGroup,
-  lastSets,
-  roundWeight,
-  withSetData,
-} from '../utils/workouts';
+import { exerciseKey, lastSets, withSetData } from '../utils/workouts';
 
 const EMPTY_CARDIO = { type: '', duration: '', distance: '', calories: '' };
 const MAX_SETS = 50;
@@ -58,7 +49,9 @@ export default function Fitness() {
     cardio: [],
   });
   const [exerciseNames, setExerciseNames] = useState([]);
-  const [section, setSection] = useState('lifts');
+  const [openSection, setSection] = useState('lifts');
+  const showCardio = showsSection(settings, 'cardio');
+  const section = showCardio ? openSection : 'lifts';
   const [splitDay, setSplitDay] = useState(null);
   const [showLiftForm, setShowLiftForm] = useState(false);
   const [liftExercise, setLiftExercise] = useState('');
@@ -86,14 +79,6 @@ export default function Fitness() {
   const [cardioTypes, setCardioTypes] = useState([]);
   const [filteredCardioTypes, setFilteredCardioTypes] = useState([]);
   const [showCardioSuggestions, setShowCardioSuggestions] = useState(false);
-  const [progressData, setProgressData] = useState([]);
-  const [progressSearch, setProgressSearch] = useState('');
-  const [progressSort, setProgressSort] = useState('alpha');
-  const [groupByMuscle, setGroupByMuscle] = useState(true);
-  const [loadingProgress, setLoadingProgress] = useState(false);
-  const [expandedExercise, setExpandedExercise] = useState(null);
-  const [expandedHistory, setExpandedHistory] = useState([]);
-  const [loadingExpandHistory, setLoadingExpandHistory] = useState(false);
   const [templates, setTemplates] = useState([]);
   const [showTemplatePanel, setShowTemplatePanel] = useState(false);
   const [activeTemplate, setActiveTemplate] = useState(null);
@@ -137,12 +122,6 @@ export default function Fitness() {
   }, [date]);
 
   useEffect(() => {
-    if (section === 'progress') {
-      loadProgressData();
-    }
-  }, [section]);
-
-  useEffect(() => {
     if (!timerStart) return;
     const interval = setInterval(() => {
       setElapsedSec(Math.floor((Date.now() - new Date(timerStart).getTime()) / 1000));
@@ -183,42 +162,6 @@ export default function Fitness() {
     const parts = shownSets.map((set) => `${set.reps}×${set.weight}`);
     const summary = `${shownSets.length} set${shownSets.length !== 1 ? 's' : ''}: ${parts.join(', ')} lbs`;
     return warmups.length > 0 ? `${warmups.length}W · ${summary}` : summary;
-  }
-
-  async function loadProgressData() {
-    setLoadingProgress(true);
-    try {
-      const allLogs = await getAllWorkoutLogs();
-      const result = Object.values(buildExerciseMap(allLogs))
-        .map(({ name, byDate }) => {
-          const dates = Object.keys(byDate).sort();
-          const sparklineData = dates.map((d) => ({ date: d, value: byDate[d] }));
-          return {
-            name,
-            pr: Math.max(...sparklineData.map((p) => p.value)),
-            prevSessionWeight: dates.length >= 2 ? byDate[dates[dates.length - 2]] : null,
-            sparklineData,
-            lastDate: dates[dates.length - 1],
-          };
-        })
-        .sort((a, b) => a.name.localeCompare(b.name));
-      setProgressData(result);
-    } finally {
-      setLoadingProgress(false);
-    }
-  }
-
-  async function handleToggleExercise(name) {
-    if (expandedExercise === name) {
-      setExpandedExercise(null);
-      setExpandedHistory([]);
-      return;
-    }
-    setExpandedExercise(name);
-    setLoadingExpandHistory(true);
-    const history = await getExerciseHistory(name);
-    setExpandedHistory(history);
-    setLoadingExpandHistory(false);
   }
 
   function handleDateNav(dir) {
@@ -580,16 +523,10 @@ export default function Fitness() {
   }
 
   const isToday = date === localDateStr();
+  // A running timer stays up so it can be ended
+  const showTimer = showsSection(settings, 'timer') || timerStart;
+  const showTemplates = showsSection(settings, 'templates');
   const splitDays = SPLITS[settings.split]?.days || [];
-  const filteredProgress = progressData
-    .filter((ex) => ex.name.toLowerCase().includes(progressSearch.toLowerCase()))
-    .sort((a, b) =>
-      progressSort === 'recent'
-        ? b.lastDate.localeCompare(a.lastDate)
-        : progressSort === 'pr'
-          ? b.pr - a.pr
-          : a.name.localeCompare(b.name)
-    );
   const anyTemplateChecked = Object.values(templateChecks).some(Boolean);
 
   return (
@@ -605,7 +542,7 @@ export default function Fitness() {
           ›
         </button>
       </div>
-      {timerStart && (timerDate === date || isToday) ? (
+      {!showTimer ? null : timerStart && (timerDate === date || isToday) ? (
         <div
           className="card-hero session-card session-card--active"
           style={{
@@ -769,26 +706,22 @@ export default function Fitness() {
           </div>
         </div>
       )}
-      <div className="tab-row">
-        <button
-          className={`tab-btn ${section === 'lifts' ? 'active' : ''}`}
-          onClick={() => setSection('lifts')}
-        >
-          Lifts
-        </button>
-        <button
-          className={`tab-btn ${section === 'cardio' ? 'active' : ''}`}
-          onClick={() => setSection('cardio')}
-        >
-          Cardio
-        </button>
-        <button
-          className={`tab-btn ${section === 'progress' ? 'active' : ''}`}
-          onClick={() => setSection('progress')}
-        >
-          Progress
-        </button>
-      </div>
+      {showCardio && (
+        <div className="tab-row">
+          <button
+            className={`tab-btn ${section === 'lifts' ? 'active' : ''}`}
+            onClick={() => setSection('lifts')}
+          >
+            Lifts
+          </button>
+          <button
+            className={`tab-btn ${section === 'cardio' ? 'active' : ''}`}
+            onClick={() => setSection('cardio')}
+          >
+            Cardio
+          </button>
+        </div>
+      )}
       {settings.split !== 'none' && (
         <div className="split-day-row">
           {splitDays.map((day) => (
@@ -978,7 +911,8 @@ export default function Fitness() {
               </div>
             </div>
           )}
-          {!activeTemplate &&
+          {showTemplates &&
+            !activeTemplate &&
             !showNewTemplate &&
             workout.lifts.length === 0 &&
             splitDay !== 'Rest' && (
@@ -1062,7 +996,7 @@ export default function Fitness() {
                 )}
               </div>
             )}
-          {!activeTemplate && !showNewTemplate && workout.lifts.length > 0 && (
+          {showTemplates && !activeTemplate && !showNewTemplate && workout.lifts.length > 0 && (
             <div className="templates-secondary-bar">
               <button
                 className="btn-small"
@@ -1081,47 +1015,51 @@ export default function Fitness() {
               )}
             </div>
           )}
-          {!activeTemplate && !showNewTemplate && workout.lifts.length > 0 && showTemplatePanel && (
-            <div
-              className="card"
-              style={{
-                '--i': 1,
-                marginBottom: 14,
-                padding: '14px 16px',
-              }}
-            >
-              <div className="template-grid">
-                {templates.map((template) => (
-                  <button
-                    key={template.id}
-                    className="template-tile"
-                    onClick={() => {
-                      openTemplate(template);
-                      setShowTemplatePanel(false);
-                    }}
-                  >
-                    <span className="template-tile-name">{template.name}</span>
-                    <span className="template-tile-count">
-                      {countLabel(template.exercises.length)}
-                    </span>
-                  </button>
-                ))}
-              </div>
-              <button
-                className="btn-small"
+          {showTemplates &&
+            !activeTemplate &&
+            !showNewTemplate &&
+            workout.lifts.length > 0 &&
+            showTemplatePanel && (
+              <div
+                className="card"
                 style={{
-                  marginTop: 10,
-                  width: '100%',
-                }}
-                onClick={() => {
-                  setShowNewTemplate(true);
-                  setShowTemplatePanel(false);
+                  '--i': 1,
+                  marginBottom: 14,
+                  padding: '14px 16px',
                 }}
               >
-                + New Template
-              </button>
-            </div>
-          )}
+                <div className="template-grid">
+                  {templates.map((template) => (
+                    <button
+                      key={template.id}
+                      className="template-tile"
+                      onClick={() => {
+                        openTemplate(template);
+                        setShowTemplatePanel(false);
+                      }}
+                    >
+                      <span className="template-tile-name">{template.name}</span>
+                      <span className="template-tile-count">
+                        {countLabel(template.exercises.length)}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+                <button
+                  className="btn-small"
+                  style={{
+                    marginTop: 10,
+                    width: '100%',
+                  }}
+                  onClick={() => {
+                    setShowNewTemplate(true);
+                    setShowTemplatePanel(false);
+                  }}
+                >
+                  + New Template
+                </button>
+              </div>
+            )}
           {showSaveTemplate && (
             <div className="form-card">
               <input
@@ -1486,180 +1424,6 @@ export default function Fitness() {
                 </button>
               </div>
             </div>
-          )}
-        </div>
-      )}
-      {section === 'progress' && (
-        <div className="section">
-          <div
-            className="card compact"
-            style={{
-              '--i': 0,
-              marginBottom: 14,
-            }}
-          >
-            <input
-              type="text"
-              placeholder="Filter exercises…"
-              value={progressSearch}
-              onChange={(e) => setProgressSearch(e.target.value)}
-              style={{
-                marginBottom: 10,
-              }}
-            />
-            <div className="progress-controls">
-              <div className="progress-sort-pills">
-                {[
-                  ['alpha', 'A–Z'],
-                  ['recent', 'Recent'],
-                  ['pr', 'PR ↓'],
-                ].map(([key, label]) => (
-                  <button
-                    key={key}
-                    className={`sort-pill${progressSort === key ? ' active' : ''}`}
-                    onClick={() => setProgressSort(key)}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-              <button
-                className={`sort-pill${groupByMuscle ? ' active' : ''}`}
-                onClick={() => setGroupByMuscle((prev) => !prev)}
-              >
-                Grouped
-              </button>
-            </div>
-          </div>
-          {loadingProgress ? (
-            <div className="empty-state">Loading…</div>
-          ) : filteredProgress.length === 0 ? (
-            <div className="empty-state">
-              <span>{progressData.length === 0 ? 'No lift data yet' : 'No exercises match'}</span>
-              {progressData.length === 0 && (
-                <span className="empty-state-hint">Log lifts to see progress here</span>
-              )}
-            </div>
-          ) : (
-            (() => {
-              const renderExerciseCard = (ex) => {
-                const lastWeight = ex.sparklineData[ex.sparklineData.length - 1].value;
-                const delta =
-                  ex.prevSessionWeight !== null
-                    ? roundWeight(lastWeight - ex.prevSessionWeight)
-                    : null;
-                const trendClass =
-                  delta === null ? 'neutral' : delta > 0 ? 'up' : delta < 0 ? 'down' : 'neutral';
-                const isExpanded = expandedExercise === ex.name;
-                return (
-                  <div
-                    key={ex.name}
-                    className={`card-stat progress-exercise-card${isExpanded ? ' expanded' : ''}`}
-                    onClick={() => handleToggleExercise(ex.name)}
-                    style={{
-                      '--i': 0,
-                      marginBottom: 10,
-                    }}
-                  >
-                    <div className="progress-card-header">
-                      <span className="progress-exercise-name">{ex.name}</span>
-                      <span className="pr-last-date">Last: {formatDate(ex.lastDate)}</span>
-                    </div>
-                    <div className="progress-pr-row">
-                      <div>
-                        <span
-                          className="card-label"
-                          style={{
-                            marginBottom: 2,
-                          }}
-                        >
-                          PR
-                        </span>
-                        <span className="pr-value">
-                          {ex.pr} <span className="pr-unit">lbs</span>
-                        </span>
-                      </div>
-                      {delta !== null && delta !== 0 && (
-                        <span className={`pr-trend ${trendClass}`}>
-                          <span className="arrow-icon">{delta > 0 ? '↑' : '↓'}</span>
-                          {delta > 0 ? ` +${delta} lbs` : ` ${delta} lbs`}
-                        </span>
-                      )}
-                    </div>
-                    {ex.sparklineData.length > 1 && (
-                      <Sparkline
-                        data={ex.sparklineData}
-                        width={280}
-                        height={48}
-                        color="var(--accent)"
-                      />
-                    )}
-                    {isExpanded && (
-                      <div className="exercise-history-panel">
-                        {loadingExpandHistory ? (
-                          <div
-                            className="empty-state"
-                            style={{
-                              padding: '12px 0',
-                            }}
-                          >
-                            Loading…
-                          </div>
-                        ) : expandedHistory.length === 0 ? (
-                          <div
-                            className="empty-state"
-                            style={{
-                              padding: '12px 0',
-                            }}
-                          >
-                            No history found
-                          </div>
-                        ) : (
-                          expandedHistory.slice(0, 10).map((session) => {
-                            const totalVolume = session.lifts.reduce(
-                              (sum, lift) => sum + getLiftVolume(lift),
-                              0
-                            );
-                            return (
-                              <div key={session.date} className="exercise-history-row">
-                                <span className="exercise-history-date">
-                                  {formatDate(session.date)}
-                                </span>
-                                <span className="exercise-history-sets">
-                                  {session.lifts.map((lift) => formatLift(lift)).join('  ·  ')}
-                                </span>
-                                {totalVolume > 0 && (
-                                  <span className="exercise-history-vol">
-                                    {Math.round(totalVolume).toLocaleString()} lbs
-                                  </span>
-                                )}
-                              </div>
-                            );
-                          })
-                        )}
-                      </div>
-                    )}
-                  </div>
-                );
-              };
-              if (!groupByMuscle) return filteredProgress.map(renderExerciseCard);
-              const groups = {};
-              filteredProgress.forEach((ex) => {
-                const group = getMuscleGroup(ex.name);
-                if (!groups[group]) {
-                  groups[group] = [];
-                }
-                groups[group].push(ex);
-              });
-              return MUSCLE_GROUP_ORDER.filter((group) => {
-                return groups[group]?.length > 0;
-              }).map((group) => (
-                <div key={group}>
-                  <div className="progress-group-header">{group}</div>
-                  {groups[group].map(renderExerciseCard)}
-                </div>
-              ));
-            })()
           )}
         </div>
       )}

@@ -11,6 +11,7 @@ import Diet from './pages/Diet';
 import Progress from './pages/Progress';
 import Profile from './pages/Profile';
 import Changelog from './pages/Changelog';
+import CardPage from './pages/CardPage';
 import ExercisePage from './pages/ExercisePage';
 import MusclePage from './pages/MusclePage';
 import Welcome from './pages/Welcome';
@@ -28,6 +29,7 @@ const PAGES = {
   changelog: Changelog,
   muscle: MusclePage,
   exercise: ExercisePage,
+  card: CardPage,
 };
 
 // Horizontal drags in here belong to the element, not to tab switching

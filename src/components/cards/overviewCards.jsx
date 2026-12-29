@@ -4,11 +4,12 @@ import Card from '../Card';
 import ProgressBar from '../ProgressBar';
 import Sparkline from '../charts/Sparkline';
 import WeekCard from '../WeekCard';
+import { DIET_CARDS, FITNESS_CARDS } from './progressCards';
 import { getProfile } from '../../storage';
 import { useSettings } from '../../settings';
-import { usesArea } from '../../utils/features';
+import { shownNutrients, usesArea } from '../../utils/features';
 import { daysAgo, formatDuration, getWeekStart, localDateStr } from '../../utils/helpers';
-import { NUTRIENTS, foodStreak, isWorkout, weekSummary, workoutStreak } from '../../utils/stats';
+import { foodStreak, isWorkout, weekSummary, workoutStreak } from '../../utils/stats';
 import { buildExerciseMap, exerciseKey, getLiftVolume, roundWeight } from '../../utils/workouts';
 
 function Badge({ children }) {
@@ -45,9 +46,9 @@ function CaloriesCard({ history, goals }) {
 
 function MacrosCard({ history, goals }) {
   const { settings } = useSettings();
-  const macros = NUTRIENTS.filter(
-    ({ key }) => key !== 'calories' && !settings.hiddenNutrients.includes(key)
-  ).map((n) => ({ ...n, total: sumToday(history.foods, n.key) }));
+  const macros = shownNutrients(settings)
+    .filter(({ key }) => key !== 'calories')
+    .map((n) => ({ ...n, total: sumToday(history.foods, n.key) }));
   const allMet = macros.every(({ key, total }) => goals[key] > 0 && total >= goals[key]);
   if (macros.length === 0) return null;
   return (
@@ -312,6 +313,11 @@ function WeightCard({ history }) {
   );
 }
 
+// Progress cards that also make sense here. They start out under "Add cards".
+const extras = [...FITNESS_CARDS, ...DIET_CARDS]
+  .filter(({ id }) => !['exercises', 'body-weight'].includes(id))
+  .map((card) => ({ ...card, optional: true }));
+
 export const OVERVIEW_CARDS = [
   { id: 'calories', title: 'Calories', area: 'diet', Component: CaloriesCard },
   { id: 'macros', title: 'Macros', area: 'diet', Component: MacrosCard },
@@ -327,4 +333,5 @@ export const OVERVIEW_CARDS = [
   { id: 'week', title: 'Last 7 days', area: 'any', Component: LastWeekCard },
   { id: 'workout', title: "Today's workout", area: 'fitness', Component: WorkoutCard },
   { id: 'weight', title: 'Weight', area: 'any', Component: WeightCard },
+  ...extras,
 ];

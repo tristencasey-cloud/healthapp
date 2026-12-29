@@ -70,25 +70,3 @@ export function buildExerciseMap(logs) {
   });
   return map;
 }
-
-// Checked in order, so specific names come before the generic words inside them
-// ("leg curl" before "curl", "lateral raise" before "lat").
-const MUSCLE_GROUP_RULES = [
-  ['Core', ['plank', 'crunch', 'sit-up', 'situp', 'russian twist', 'leg raise', 'ab ']],
-  ['Legs', ['squat', 'lunge', 'leg ', 'calf', 'calves', 'hamstring', 'quad', 'glute']],
-  ['Legs', ['hip thrust', 'rdl', 'romanian']],
-  ['Shoulders', ['lateral', 'front raise', 'rear delt', 'shrug', 'arnold', 'upright row']],
-  ['Arms', ['curl', 'tricep', 'bicep', 'hammer', 'pushdown', 'skull']],
-  ['Shoulders', ['shoulder', 'overhead', 'delt']],
-  ['Back', ['row', 'lat', 'pull-up', 'pullup', 'pull up', 'chin', 'deadlift', 'back', 'face pull']],
-  ['Chest', ['bench', 'chest', 'fly', 'pec', 'push-up', 'pushup', 'push up', 'dip']],
-  ['Arms', ['extension']],
-];
-
-export const MUSCLE_GROUP_ORDER = ['Chest', 'Back', 'Shoulders', 'Arms', 'Legs', 'Core', 'Other'];
-
-export function getMuscleGroup(name) {
-  const lower = name.toLowerCase();
-  const rule = MUSCLE_GROUP_RULES.find(([, words]) => words.some((w) => lower.includes(w)));
-  return rule ? rule[0] : 'Other';
-}

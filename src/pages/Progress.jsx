@@ -2,6 +2,7 @@ import { useState } from 'react';
 import CardGrid from '../components/CardGrid';
 import Pills from '../components/Pills';
 import { DIET_CARDS, FITNESS_CARDS } from '../components/cards/progressCards';
+import { getGoals } from '../storage';
 import { useSettings } from '../settings';
 import { useHistory } from '../useHistory';
 import { RANGES } from '../utils/ranges';
@@ -41,7 +42,7 @@ export default function Progress({ onOpen }) {
           key={areaKey}
           page={`progress-${areaKey}`}
           cards={area.cards}
-          cardProps={{ history, range, onOpen }}
+          cardProps={{ history, goals: getGoals(), range, onOpen }}
         />
       )}
     </div>

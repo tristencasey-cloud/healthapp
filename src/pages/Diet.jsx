@@ -20,27 +20,39 @@ import {
   deleteFoodLog,
   updateFoodLog,
 } from '../db';
+import { useSettings } from '../settings';
 import { getGoals, saveGoals } from '../storage';
 import { localDateStr, formatDateFull } from '../utils/helpers';
+import { showsSection, shownNutrients } from '../utils/features';
+import { NUTRIENTS, macroLine } from '../utils/stats';
 import { searchFoods, fetchMeasures } from '../utils/usda';
 
 const sumOf = (foods, key) => foods.reduce((sum, food) => sum + (food[key] || 0), 0);
+const totalsOf = (foods) =>
+  Object.fromEntries(NUTRIENTS.map(({ key }) => [key, sumOf(foods, key)]));
 
 const isSameFood = (a, b) => a.name.trim().toLowerCase() === b.trim().toLowerCase();
 
-// A packaged food in the results, by the serving on its label
-function LabelServing({ serving }) {
+// P, C and F in their colors, without the ones that are hidden
+function MacroPills({ food, children }) {
+  const { settings } = useSettings();
+  const macros = shownNutrients(settings).filter(({ key }) => key !== 'calories');
+  if (macros.length === 0 && !children) return null;
   return (
-    <>
-      <span className="log-details">
-        {serving.calories} cal · P:{serving.protein}g C:{serving.carbs}g F:{serving.fat}g
-      </span>
-      <span className="search-serving">{serving.label}</span>
-    </>
+    <div className="macro-row">
+      {children}
+      {macros.map(({ key, label, color }) => (
+        <span key={key} className="macro-pill" style={{ color }}>
+          {label[0]}: {Math.round(food[key])}g
+        </span>
+      ))}
+    </div>
   );
 }
 
 export default function Diet() {
+  const { settings } = useSettings();
+  const showWater = showsSection(settings, 'water');
   const [date, setDate] = useState(localDateStr());
   const [foods, setFoods] = useState([]);
   const [goals, setGoals] = useState(getGoals());
@@ -414,10 +426,9 @@ export default function Diet() {
     setEditingFoodId(null);
     setEditFoodData({});
   }
-  const totalCals = sumOf(foods, 'calories');
-  const totalProtein = sumOf(foods, 'protein');
-  const totalCarbs = sumOf(foods, 'carbs');
-  const totalFat = sumOf(foods, 'fat');
+  const totals = totalsOf(foods);
+  const showMacros = (food) => macroLine(food, settings);
+  const shows = (key) => !settings.hiddenNutrients.includes(key);
   const isToday = date === localDateStr();
 
   return (
@@ -441,37 +452,12 @@ export default function Diet() {
       >
         <ProgressBar
           label="Calories"
-          current={totalCals}
+          current={totals.calories}
           goal={goals.calories}
           unit="cal"
           color="var(--accent)"
         />
-        <div className="macro-row">
-          <span
-            className="macro-pill"
-            style={{
-              color: 'var(--protein)',
-            }}
-          >
-            P: {totalProtein}g
-          </span>
-          <span
-            className="macro-pill"
-            style={{
-              color: 'var(--carbs)',
-            }}
-          >
-            C: {totalCarbs}g
-          </span>
-          <span
-            className="macro-pill"
-            style={{
-              color: 'var(--fat)',
-            }}
-          >
-            F: {totalFat}g
-          </span>
-        </div>
+        <MacroPills food={totals} />
       </div>
       <div className="tab-row diet-tabs">
         <button
@@ -498,17 +484,21 @@ export default function Diet() {
         >
           Library
         </button>
-        <button
-          className={`tab-btn ${view === 'water' ? 'active' : ''}`}
-          onClick={() => setView('water')}
-        >
-          Water
-        </button>
+        {showWater && (
+          <button
+            className={`tab-btn ${view === 'water' ? 'active' : ''}`}
+            onClick={() => setView('water')}
+          >
+            Water
+          </button>
+        )}
       </div>
       {view === 'log' && (
         <div className="section">
           <div className="log-actions">
-            <PasteMeal onLog={logFoods} isMealNameTaken={isMealNameTaken} />
+            {showsSection(settings, 'paste') && (
+              <PasteMeal onLog={logFoods} isMealNameTaken={isMealNameTaken} />
+            )}
             {foods.length > 0 && (
               <SaveMeal
                 key={date}
@@ -533,9 +523,7 @@ export default function Diet() {
                       {editingFoodId === f.id ? editFoodData.name : f.name}
                     </span>
                     <span className="log-details">
-                      {editingFoodId === f.id
-                        ? `${editFoodData.calories} cal · P:${editFoodData.protein}g C:${editFoodData.carbs}g F:${editFoodData.fat}g`
-                        : `${f.calories} cal · P:${f.protein}g C:${f.carbs}g F:${f.fat}g`}
+                      {showMacros(editingFoodId === f.id ? editFoodData : f)}
                     </span>
                   </div>
                   {editingFoodId !== f.id && (
@@ -559,66 +547,23 @@ export default function Diet() {
                         />
                       </div>
                       <div className="macro-edit-grid">
-                        <div className="edit-field">
-                          <span className="edit-field-label">Calories</span>
-                          <input
-                            type="text"
-                            inputMode="numeric"
-                            value={editFoodData.calories === 0 ? '' : String(editFoodData.calories)}
-                            onChange={(e) => {
-                              const val = e.target.value.replace(/\D/g, '');
-                              setEditFoodData({
-                                ...editFoodData,
-                                calories: parseInt(val) || 0,
-                              });
-                            }}
-                          />
-                        </div>
-                        <div className="edit-field">
-                          <span className="edit-field-label">Protein (g)</span>
-                          <input
-                            type="text"
-                            inputMode="numeric"
-                            value={editFoodData.protein === 0 ? '' : String(editFoodData.protein)}
-                            onChange={(e) => {
-                              const val = e.target.value.replace(/\D/g, '');
-                              setEditFoodData({
-                                ...editFoodData,
-                                protein: parseInt(val) || 0,
-                              });
-                            }}
-                          />
-                        </div>
-                        <div className="edit-field">
-                          <span className="edit-field-label">Carbs (g)</span>
-                          <input
-                            type="text"
-                            inputMode="numeric"
-                            value={editFoodData.carbs === 0 ? '' : String(editFoodData.carbs)}
-                            onChange={(e) => {
-                              const val = e.target.value.replace(/\D/g, '');
-                              setEditFoodData({
-                                ...editFoodData,
-                                carbs: parseInt(val) || 0,
-                              });
-                            }}
-                          />
-                        </div>
-                        <div className="edit-field">
-                          <span className="edit-field-label">Fat (g)</span>
-                          <input
-                            type="text"
-                            inputMode="numeric"
-                            value={editFoodData.fat === 0 ? '' : String(editFoodData.fat)}
-                            onChange={(e) => {
-                              const val = e.target.value.replace(/\D/g, '');
-                              setEditFoodData({
-                                ...editFoodData,
-                                fat: parseInt(val) || 0,
-                              });
-                            }}
-                          />
-                        </div>
+                        {shownNutrients(settings).map(({ key, label, unit }) => (
+                          <div key={key} className="edit-field">
+                            <span className="edit-field-label">
+                              {label}
+                              {unit === 'g' && ' (g)'}
+                            </span>
+                            <input
+                              type="text"
+                              inputMode="numeric"
+                              value={editFoodData[key] === 0 ? '' : String(editFoodData[key])}
+                              onChange={(e) => {
+                                const val = e.target.value.replace(/\D/g, '');
+                                setEditFoodData({ ...editFoodData, [key]: parseInt(val) || 0 });
+                              }}
+                            />
+                          </div>
+                        ))}
                       </div>
                       <div className="lift-edit-actions">
                         <button className="btn-primary" onClick={() => saveFoodEdit(f)}>
@@ -716,30 +661,9 @@ export default function Diet() {
               <p className="text-muted">
                 Per 100{selectedFood.measures.at(-1).label === 'ml' ? 'ml' : 'g'}
               </p>
-              <div className="macro-row">
+              <MacroPills food={selectedFood}>
                 <span>{Math.round(selectedFood.calories)} cal</span>
-                <span
-                  style={{
-                    color: 'var(--protein)',
-                  }}
-                >
-                  P: {Math.round(selectedFood.protein)}g
-                </span>
-                <span
-                  style={{
-                    color: 'var(--carbs)',
-                  }}
-                >
-                  C: {Math.round(selectedFood.carbs)}g
-                </span>
-                <span
-                  style={{
-                    color: 'var(--fat)',
-                  }}
-                >
-                  F: {Math.round(selectedFood.fat)}g
-                </span>
-              </div>
+              </MacroPills>
               <div className="input-group">
                 <label>Serving</label>
                 <div className="serving-row">
@@ -766,23 +690,7 @@ export default function Diet() {
                     )}
                   </select>
                 </div>
-                {(() => {
-                  const serving = getServing();
-                  return (
-                    <p
-                      className="text-muted"
-                      style={{
-                        fontSize: 13,
-                        marginTop: 6,
-                      }}
-                    >
-                      → {serving.calories} cal · P:
-                      {serving.protein}g · C:
-                      {serving.carbs}g · F:
-                      {serving.fat}g
-                    </p>
-                  );
-                })()}
+                <p className="text-muted serving-total">→ {showMacros(getServing())}</p>
               </div>
               <div className="btn-row">
                 <button className="btn-primary" onClick={logAndSaveSelected}>
@@ -808,11 +716,15 @@ export default function Diet() {
                   <div className="log-item-content">
                     <span className="log-exercise">{r.name}</span>
                     {r.measures.length > 1 ? (
-                      <LabelServing serving={scaleFood(r, r.measures[0], 1)} />
+                      <>
+                        <span className="log-details">
+                          {showMacros(scaleFood(r, r.measures[0], 1))}
+                        </span>
+                        <span className="search-serving">{r.measures[0].label}</span>
+                      </>
                     ) : (
                       <span className="log-details">
-                        {Math.round(r.calories)} cal/100g · P:{Math.round(r.protein)}g C:
-                        {Math.round(r.carbs)}g F:{Math.round(r.fat)}g
+                        {showMacros(r).replace(' cal', ' cal/100g')}
                       </span>
                     )}
                   </div>
@@ -844,33 +756,23 @@ export default function Diet() {
               value={manualName}
               onChange={(e) => setManualName(e.target.value)}
             />
-            <div className="form-row">
-              <input
-                type="number"
-                placeholder="Calories"
-                value={manualCals}
-                onChange={(e) => setManualCals(e.target.value)}
-              />
-              <input
-                type="number"
-                placeholder="Protein (g)"
-                value={manualProtein}
-                onChange={(e) => setManualProtein(e.target.value)}
-              />
-            </div>
-            <div className="form-row">
-              <input
-                type="number"
-                placeholder="Carbs (g)"
-                value={manualCarbs}
-                onChange={(e) => setManualCarbs(e.target.value)}
-              />
-              <input
-                type="number"
-                placeholder="Fat (g)"
-                value={manualFat}
-                onChange={(e) => setManualFat(e.target.value)}
-              />
+            <div className="manual-macros">
+              {[
+                ['calories', 'Calories', manualCals, setManualCals],
+                ['protein', 'Protein (g)', manualProtein, setManualProtein],
+                ['carbs', 'Carbs (g)', manualCarbs, setManualCarbs],
+                ['fat', 'Fat (g)', manualFat, setManualFat],
+              ]
+                .filter(([key]) => shows(key))
+                .map(([key, label, value, setValue]) => (
+                  <input
+                    key={key}
+                    type="number"
+                    placeholder={label}
+                    value={value}
+                    onChange={(e) => setValue(e.target.value)}
+                  />
+                ))}
             </div>
             <div className="form-row">
               <div
@@ -916,7 +818,7 @@ export default function Diet() {
           </div>
         </div>
       )}
-      {view === 'water' && (
+      {view === 'water' && showWater && (
         <div className="section">
           <div className="form-card">
             <div className="input-group">
@@ -1018,10 +920,7 @@ export default function Diet() {
                   <div key={meal.id} className="log-item">
                     <div className="log-item-content clickable" onClick={() => logMeal(meal)}>
                       <span className="log-exercise">{meal.name}</span>
-                      <span className="log-details">
-                        {sumOf(meal.foods, 'calories')} cal · P:{sumOf(meal.foods, 'protein')}g C:
-                        {sumOf(meal.foods, 'carbs')}g F:{sumOf(meal.foods, 'fat')}g
-                      </span>
+                      <span className="log-details">{showMacros(totalsOf(meal.foods))}</span>
                       <span className="saved-meal-foods">
                         {meal.foods.map((food) => food.name).join(', ')}
                       </span>
@@ -1045,9 +944,7 @@ export default function Diet() {
                 <div key={item.id} className="log-item">
                   <div className="log-item-content clickable" onClick={() => logFromLibrary(item)}>
                     <span className="log-exercise">{item.name}</span>
-                    <span className="log-details">
-                      {item.calories} cal · P:{item.protein}g C:{item.carbs}g F:{item.fat}g
-                    </span>
+                    <span className="log-details">{showMacros(item)}</span>
                   </div>
                   <button className="btn-delete" onClick={() => removeFromLibrary(item.id)}>
                     ×

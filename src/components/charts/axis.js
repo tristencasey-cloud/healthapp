@@ -7,7 +7,7 @@ function niceStep(rough) {
 
 // From 0 up to a clean number, in 2 to 4 even steps
 export function axisTicks(max) {
-  const step = niceStep((max || 1) / 3);
+  const step = niceStep((max || 1) / 4);
   const count = Math.ceil(max / step) || 1;
   return Array.from({ length: count + 1 }, (_, i) => i * step);
 }

@@ -14,7 +14,7 @@ export default function Overview({ onOpen, onGoToTab }) {
         <CardGrid
           page="overview"
           cards={OVERVIEW_CARDS}
-          cardProps={{ history, goals: getGoals(), onOpen, onGoToTab }}
+          cardProps={{ history, goals: getGoals(), range: '4w', onOpen, onGoToTab }}
         />
       )}
     </div>

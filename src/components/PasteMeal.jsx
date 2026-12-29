@@ -1,5 +1,7 @@
 import { useRef, useState } from 'react';
 import { CLAUDE_INSTRUCTIONS, parseMeal } from '../utils/mealPaste';
+import { useSettings } from '../settings';
+import { macroLine } from '../utils/stats';
 import { showToast } from './Toast';
 
 const FIELDS = [
@@ -13,6 +15,7 @@ const toInt = (value) => parseInt(value) || 0;
 
 // Adds foods copied from the Claude app. Nothing is logged until it's been reviewed.
 export default function PasteMeal({ onLog, isMealNameTaken }) {
+  const { settings } = useSettings();
   const [step, setStep] = useState('closed'); // closed | paste | review
   const [text, setText] = useState('');
   const [problem, setProblem] = useState('');
@@ -163,7 +166,7 @@ export default function PasteMeal({ onLog, isMealNameTaken }) {
     <div className="form-card">
       <h3>Review meal</h3>
       <p className="text-muted">
-        {total('calories')} cal · P:{total('protein')}g C:{total('carbs')}g F:{total('fat')}g
+        {macroLine(Object.fromEntries(FIELDS.map(([key]) => [key, total(key)])), settings)}
       </p>
       {skipped.length > 0 && (
         <p className="paste-meal-problem">Couldn&apos;t read: {skipped.join(', ')}</p>
@@ -188,19 +191,21 @@ export default function PasteMeal({ onLog, isMealNameTaken }) {
             </button>
           </div>
           <div className="paste-meal-macros">
-            {FIELDS.map(([key, label]) => (
-              <label key={key} className="edit-field">
-                <span className="edit-field-label">{label}</span>
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  value={item[key]}
-                  onChange={(e) =>
-                    updateItem(item.id, { [key]: e.target.value.replace(/\D/g, '') })
-                  }
-                />
-              </label>
-            ))}
+            {FIELDS.filter(([key]) => !settings.hiddenNutrients.includes(key)).map(
+              ([key, label]) => (
+                <label key={key} className="edit-field">
+                  <span className="edit-field-label">{label}</span>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    value={item[key]}
+                    onChange={(e) =>
+                      updateItem(item.id, { [key]: e.target.value.replace(/\D/g, '') })
+                    }
+                  />
+                </label>
+              )
+            )}
           </div>
         </div>
       ))}

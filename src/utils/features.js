@@ -1,3 +1,5 @@
+import { NUTRIENTS } from './stats';
+
 // What the user chose to use. Turning something off only hides it, the data stays.
 
 export const FOCUS_OPTIONS = [
@@ -38,6 +40,10 @@ export function showsSection(settings, key) {
   const section = SECTIONS.find((s) => s.key === key);
   return usesArea(settings, section.area) && !settings.hiddenSections.includes(key);
 }
+
+// Calories plus the macros that aren't hidden
+export const shownNutrients = (settings) =>
+  NUTRIENTS.filter(({ key }) => !settings.hiddenNutrients.includes(key));
 
 // Cards that fit what the user tracks. Optional ones start out under "Add cards".
 export function availableCards(cards, settings) {

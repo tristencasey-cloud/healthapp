@@ -56,6 +56,40 @@ export function dailyTotals(foodLogs) {
   return days;
 }
 
+// "2,140 cal · P:160g C:210g F:70g", without the ones that are hidden
+export function macroLine(day, { hiddenNutrients }) {
+  const macros = ['protein', 'carbs', 'fat']
+    .filter((key) => !hiddenNutrients.includes(key))
+    .map((key) => `${key[0].toUpperCase()}:${Math.round(day[key] || 0)}g`);
+  const calories = `${Math.round(day.calories || 0).toLocaleString()} cal`;
+  return macros.length > 0 ? `${calories} · ${macros.join(' ')}` : calories;
+}
+
+// Within 10% of the calorie goal, over or under
+export function onCalorieTarget(day, goals) {
+  return goals.calories > 0 && Math.abs(day.calories - goals.calories) <= goals.calories * 0.1;
+}
+
+// "Egg, Whole (2 × 1 large)" and "Egg, Whole (50g)" are the same food
+const foodName = (name) => name.replace(/\s*\([^()]*\)\s*$/, '').trim() || name;
+
+// Where a nutrient comes from: [{ name, total, share, times }], biggest first
+export function topFoods(foodLogs, key) {
+  const foods = {};
+  let sum = 0;
+  foodLogs.forEach((food) => {
+    const name = foodName(food.name || '');
+    const entry = (foods[name.toLowerCase()] ??= { name, total: 0, times: 0 });
+    entry.total += food[key] || 0;
+    entry.times += 1;
+    sum += food[key] || 0;
+  });
+  return Object.values(foods)
+    .filter((food) => food.total > 0)
+    .map((food) => ({ ...food, share: food.total / sum }))
+    .sort((a, b) => b.total - a.total);
+}
+
 // Average over the days that have food logged. An empty day is one you didn't
 // track, so counting it as 0 would drag the number down.
 export function averageOf(totals, dates, key) {

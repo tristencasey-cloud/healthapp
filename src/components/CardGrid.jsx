@@ -2,17 +2,45 @@ import { useSettings } from '../settings';
 import { availableCards } from '../utils/features';
 import { resolveLayout } from '../utils/layout';
 
+// Half cards with nothing beside them stretch, so there's never a hole
+function findLoners(shown) {
+  const loners = new Set();
+  let waiting = null;
+  shown.forEach(({ card, size }) => {
+    if (size === 'half') waiting = waiting ? null : card.id;
+    else {
+      if (waiting) loners.add(waiting);
+      waiting = null;
+    }
+  });
+  if (waiting) loners.add(waiting);
+  return loners;
+}
+
 // The cards on Overview or Progress, in the order and sizes the user picked.
 // Everything in cardProps is passed on to every card.
 export default function CardGrid({ page, cards, cardProps }) {
   const { settings } = useSettings();
   const { shown } = resolveLayout(settings.layouts[page], availableCards(cards, settings));
+  const loners = findLoners(shown);
 
   return (
     <div className="card-grid">
-      {shown.map(({ card: { id, Component }, size }, i) => (
-        <div key={id} className={`grid-cell ${size}`} data-card={id} style={{ '--i': i }}>
+      {shown.map(({ card: { id, title, opens, Component }, size }, i) => (
+        <div
+          key={id}
+          className={`grid-cell ${loners.has(id) ? 'full' : size}`}
+          data-card={id}
+          style={{ '--i': Math.min(i, 5) }}
+        >
           <Component {...cardProps} size={size} />
+          {opens && size === 'half' && (
+            <button
+              className="cell-open"
+              aria-label={`Open ${title}`}
+              onClick={() => cardProps.onOpen({ type: 'card', id, range: cardProps.range })}
+            />
+          )}
         </div>
       ))}
     </div>
