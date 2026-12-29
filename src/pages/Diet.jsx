@@ -28,6 +28,18 @@ const sumOf = (foods, key) => foods.reduce((sum, food) => sum + (food[key] || 0)
 
 const isSameFood = (a, b) => a.name.trim().toLowerCase() === b.trim().toLowerCase();
 
+// A packaged food in the results, by the serving on its label
+function LabelServing({ serving }) {
+  return (
+    <>
+      <span className="log-details">
+        {serving.calories} cal · P:{serving.protein}g C:{serving.carbs}g F:{serving.fat}g
+      </span>
+      <span className="search-serving">{serving.label}</span>
+    </>
+  );
+}
+
 export default function Diet() {
   const [date, setDate] = useState(localDateStr());
   const [foods, setFoods] = useState([]);
@@ -38,6 +50,7 @@ export default function Diet() {
   const [searching, setSearching] = useState(false);
   const [searchError, setSearchError] = useState('');
   const [searched, setSearched] = useState(false);
+  const [searchType, setSearchType] = useState('basic'); // basic | packaged
   const [recentFoods, setRecentFoods] = useState([]);
   const [manualName, setManualName] = useState('');
   const [manualCals, setManualCals] = useState('');
@@ -132,7 +145,7 @@ export default function Diet() {
     }
   }
 
-  async function searchFood() {
+  async function searchFood(type = searchType) {
     const query = searchQuery.trim();
     if (!query) return;
     const id = ++searchIdRef.current;
@@ -141,7 +154,7 @@ export default function Diet() {
     setSearchResults([]);
     setSearchError('');
     try {
-      const results = await searchFoods(query);
+      const results = await searchFoods(query, type);
       if (id !== searchIdRef.current) return;
       setSearchResults(results);
       setSearched(true);
@@ -152,6 +165,16 @@ export default function Diet() {
       else setSearchError('Search failed. Check your connection and try again.');
     }
     setSearching(false);
+  }
+
+  function changeSearchType(type) {
+    if (type === searchType) return;
+    const hadSearched = searched || searching || searchError;
+    setSearchType(type);
+    setSelectedFood(null);
+    setSearchResults([]);
+    setSearched(false);
+    if (hadSearched) searchFood(type);
   }
 
   function resetSearch() {
@@ -172,6 +195,11 @@ export default function Diet() {
     setSelectedFood(food);
     setServingQty('1');
     setServingUnitIdx(0);
+    // Packaged foods come with the serving from their label
+    if (food.measures.length > 1) {
+      setLoadingMeasures(false);
+      return;
+    }
     setLoadingMeasures(true);
     const measures = await fetchMeasures(food.fdcId);
     // Skip if this food was closed or swapped for another one while loading
@@ -181,19 +209,28 @@ export default function Diet() {
     if (measures.length === 1) setServingQty((qty) => (qty === '1' ? '100' : qty));
   }
 
-  // Nutrition for the serving picked in the form (USDA values are per 100g)
+  // Nutrition for some amount of a food (USDA values are per 100g or 100ml)
+  function scaleFood(food, measure, qty) {
+    const mult = (qty * measure.grams) / 100;
+    const isUnit = measure.label === 'g' || measure.label === 'ml';
+    return {
+      label: isUnit
+        ? `${qty}${measure.label}`
+        : qty === 1
+          ? measure.label
+          : `${qty} × ${measure.label}`,
+      calories: Math.round(food.calories * mult),
+      protein: Math.round(food.protein * mult),
+      carbs: Math.round(food.carbs * mult),
+      fat: Math.round(food.fat * mult),
+    };
+  }
+
+  // Nutrition for the serving picked in the form
   function getServing() {
     const measure = selectedFood.measures[parseInt(servingUnitIdx)] || { label: 'g', grams: 1 };
     const qty = parseFloat(servingQty) || 1;
-    const mult = (qty * measure.grams) / 100;
-    return {
-      label:
-        measure.label === 'g' ? `${qty}g` : qty === 1 ? measure.label : `${qty} × ${measure.label}`,
-      calories: Math.round(selectedFood.calories * mult),
-      protein: Math.round(selectedFood.protein * mult),
-      carbs: Math.round(selectedFood.carbs * mult),
-      fat: Math.round(selectedFood.fat * mult),
-    };
+    return scaleFood(selectedFood, measure, qty);
   }
 
   async function logFood(entry) {
@@ -625,7 +662,7 @@ export default function Diet() {
             <input
               ref={searchInputRef}
               type="text"
-              placeholder="Search foods..."
+              placeholder={searchType === 'packaged' ? 'Search brands...' : 'Search foods...'}
               value={searchQuery}
               onChange={(e) => {
                 setSearchQuery(e.target.value);
@@ -638,8 +675,22 @@ export default function Diet() {
                 ×
               </button>
             )}
-            <button className="btn-primary" onClick={searchFood} disabled={searching}>
+            <button className="btn-primary" onClick={() => searchFood()} disabled={searching}>
               Search
+            </button>
+          </div>
+          <div className="progress-sort-pills search-types">
+            <button
+              className={`sort-pill ${searchType === 'basic' ? 'active' : ''}`}
+              onClick={() => changeSearchType('basic')}
+            >
+              Basic foods
+            </button>
+            <button
+              className={`sort-pill ${searchType === 'packaged' ? 'active' : ''}`}
+              onClick={() => changeSearchType('packaged')}
+            >
+              Packaged
             </button>
           </div>
           {searchError && (
@@ -662,29 +713,31 @@ export default function Diet() {
           {selectedFood ? (
             <div className="form-card">
               <h3>{selectedFood.name}</h3>
-              <p className="text-muted">Per 100g</p>
+              <p className="text-muted">
+                Per 100{selectedFood.measures.at(-1).label === 'ml' ? 'ml' : 'g'}
+              </p>
               <div className="macro-row">
-                <span>{selectedFood.calories} cal</span>
+                <span>{Math.round(selectedFood.calories)} cal</span>
                 <span
                   style={{
                     color: 'var(--protein)',
                   }}
                 >
-                  P: {selectedFood.protein}g
+                  P: {Math.round(selectedFood.protein)}g
                 </span>
                 <span
                   style={{
                     color: 'var(--carbs)',
                   }}
                 >
-                  C: {selectedFood.carbs}g
+                  C: {Math.round(selectedFood.carbs)}g
                 </span>
                 <span
                   style={{
                     color: 'var(--fat)',
                   }}
                 >
-                  F: {selectedFood.fat}g
+                  F: {Math.round(selectedFood.fat)}g
                 </span>
               </div>
               <div className="input-group">
@@ -754,9 +807,14 @@ export default function Diet() {
                 <div key={i} className="log-item clickable" onClick={() => selectSearchResult(r)}>
                   <div className="log-item-content">
                     <span className="log-exercise">{r.name}</span>
-                    <span className="log-details">
-                      {r.calories} cal/100g · P:{r.protein}g C:{r.carbs}g F:{r.fat}g
-                    </span>
+                    {r.measures.length > 1 ? (
+                      <LabelServing serving={scaleFood(r, r.measures[0], 1)} />
+                    ) : (
+                      <span className="log-details">
+                        {Math.round(r.calories)} cal/100g · P:{Math.round(r.protein)}g C:
+                        {Math.round(r.carbs)}g F:{Math.round(r.fat)}g
+                      </span>
+                    )}
                   </div>
                 </div>
               ))}
@@ -767,7 +825,11 @@ export default function Diet() {
             searched && (
               <div className="empty-state">
                 <span>No results found</span>
-                <span className="empty-state-hint">Try a different search term</span>
+                <span className="empty-state-hint">
+                  {searchType === 'basic'
+                    ? 'For brand-name food, tap Packaged'
+                    : 'Check the spelling, or add it on the Manual tab'}
+                </span>
               </div>
             )
           )}

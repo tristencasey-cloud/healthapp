@@ -27,7 +27,7 @@ async function getJSON(path, params = {}) {
   }
 }
 
-const titleCase = (s) => s.toLowerCase().replace(/(^|[\s,(/-])[a-z]/g, (c) => c.toUpperCase());
+const titleCase = (s) => s.toLowerCase().replace(/(^|[\s,(/&-])[a-z]/g, (c) => c.toUpperCase());
 
 // Matches in the main name (before the first comma) count double, and shorter
 // descriptions win ties.
@@ -40,22 +40,25 @@ function scoreMatch(description, query) {
   return (inMain * 2 + inFull) * 100 - description.length;
 }
 
+const NUTRIENT_IDS = { calories: 1008, protein: 1003, carbs: 1005, fat: 1004 };
+
+const readNutrient = (item, id) => item.foodNutrients.find((n) => n.nutrientId === id)?.value;
+
 function toFood(item) {
-  const nutrient = (id) =>
-    Math.round(item.foodNutrients.find((n) => n.nutrientId === id)?.value || 0);
+  const nutrient = (id) => Math.round(readNutrient(item, id) || 0);
   // Values are per 100g
   return {
     fdcId: item.fdcId,
     name: titleCase(item.description),
-    calories: nutrient(1008),
-    protein: nutrient(1003),
-    carbs: nutrient(1005),
-    fat: nutrient(1004),
+    calories: nutrient(NUTRIENT_IDS.calories),
+    protein: nutrient(NUTRIENT_IDS.protein),
+    carbs: nutrient(NUTRIENT_IDS.carbs),
+    fat: nutrient(NUTRIENT_IDS.fat),
     measures: [GRAMS],
   };
 }
 
-async function searchOnce(query) {
+async function searchBasic(query) {
   const data = await getJSON('/foods/search', {
     query,
     dataType: 'SR Legacy',
@@ -71,13 +74,144 @@ async function searchOnce(query) {
     .map(({ food }) => food);
 }
 
+// ─── Packaged foods ───
+
+// Labels come from many companies, so units arrive in several spellings. "MG" is
+// a mislabeled gram (a cup of cereal isn't 30mg).
+const BASE_UNITS = { g: 'g', grm: 'g', mg: 'g', ml: 'ml', mlt: 'ml' };
+const HOUSEHOLD_CODES = { ONZ: 'oz', OZA: 'fl oz', GRM: 'g', MLT: 'ml' };
+
+// USDA shouts most labels. Leave the ones that already have lowercase alone.
+const calm = (s) => (/[a-z]/.test(s) ? s : titleCase(s)).replace(/- /g, '-').trim();
+
+// "PROTEIN CHIPS, SEA SALT, SEA SALT" and "ORANGE BAR, ORANGE" repeat themselves
+function dropRepeats(description) {
+  const kept = [];
+  description.split(',').forEach((part) => {
+    const text = part.trim();
+    if (text && !kept.some((k) => k.toLowerCase().includes(text.toLowerCase()))) kept.push(text);
+  });
+  return kept.join(', ');
+}
+
+// "1 bar (60g)" first, then plain grams or ml
+function labelServings({ servingSize, servingSizeUnit, householdServingFullText }) {
+  const unit = BASE_UNITS[(servingSizeUnit || '').toLowerCase()];
+  if (!unit || !(servingSize > 0)) return [GRAMS];
+  const size = `${Math.round(servingSize * 10) / 10}${unit}`;
+  let household = (householdServingFullText || '')
+    .split('|')[0]
+    .replace(/\b(ONZ|OZA|GRM|MLT)\b/g, (code) => HOUSEHOLD_CODES[code])
+    .replace(/(\d)\.0+\b/g, '$1')
+    .replace(/^none$/i, '')
+    .trim();
+  if (household === household.toUpperCase() || /^[\d./\s]+[A-Z]+$/.test(household)) {
+    household = household.toLowerCase();
+  }
+  // Some just repeat the weight
+  if (!household || /^[\d.\s]+(g|ml)$/i.test(household)) household = '1 serving';
+  const label = /\d\s*(g|ml)\b/i.test(household) ? household : `${household} (${size})`;
+  return [
+    { label, grams: servingSize },
+    { label: unit, grams: 1 },
+  ];
+}
+
+function toPackagedFood(item) {
+  const owner = /not a branded item/i.test(item.brandOwner) ? '' : item.brandOwner;
+  const brand = calm((item.brandName || owner || '').trim());
+  const description = calm(dropRepeats(item.description));
+  const hasBrand = description.toLowerCase().includes(brand.toLowerCase());
+  const name = (hasBrand ? description : `${brand} ${description}`)
+    .replace(`${brand}, `, `${brand} `)
+    // "Coke Zero" + "Zero Calorie Cola"
+    .replace(/\b(\w+) \1\b/gi, '$1');
+  // Not rounded here. A 355ml can would multiply the rounding error.
+  const nutrients = Object.fromEntries(
+    Object.entries(NUTRIENT_IDS).map(([key, id]) => [key, readNutrient(item, id) || 0])
+  );
+  return {
+    fdcId: item.fdcId,
+    name,
+    brand,
+    ...nutrients,
+    measures: labelServings(item),
+  };
+}
+
+// Zero is fine (diet soda), missing isn't. Pure fat is 900 per 100g, so anything
+// past that is a typo on USDA's side.
+function hasRealCalories(item) {
+  const calories = readNutrient(item, NUTRIENT_IDS.calories);
+  return calories !== undefined && calories <= 910;
+}
+
+// The same product gets listed again every time its label is resubmitted, often
+// with the words shuffled or an extra "s".
+function productKey({ name, measures: [serving], ...food }) {
+  const words =
+    name
+      .toLowerCase()
+      .replace(/s\b/g, '')
+      .match(/[\p{L}\p{N}]+/gu) || [];
+  const perServing = Object.keys(NUTRIENT_IDS).map((k) =>
+    Math.round((food[k] * serving.grams) / 100)
+  );
+  return [
+    words.sort().join(' '),
+    serving.label.toLowerCase().replace(/\s/g, ''),
+    ...perServing,
+  ].join('|');
+}
+
+// Products from a brand that matches the search go first, then shorter names
+function scorePackaged(food, terms) {
+  const name = food.name.toLowerCase();
+  const brand = food.brand.toLowerCase();
+  const matched = terms.filter((t) => name.includes(t)).length;
+  const brandMatch = terms.some((t) => brand.startsWith(t)) ? 1 : 0;
+  return (matched * 2 + brandMatch) * 100 - name.length;
+}
+
+async function searchPackaged(query) {
+  const terms = query
+    .toLowerCase()
+    // iPhone keyboards type curly apostrophes
+    .replace(/’/g, "'")
+    .replace(/[^\p{L}\p{N}.%']+/gu, ' ')
+    .split(' ')
+    .filter((t) => /[\p{L}\p{N}]/u.test(t));
+  if (terms.length === 0) return [];
+  const request = (q) =>
+    getJSON('/foods/search', { query: q, dataType: 'Branded', pageSize: 50 }).then(
+      (data) => data.foods || []
+    );
+  // "+" makes a word required. Without it "quest bar" returns every bar there is.
+  // If nothing has every word (a typo, usually), take the closest matches.
+  let items = await request(terms.map((t) => `+${t}`).join(' '));
+  if (items.length === 0 && terms.length > 1) items = await request(terms.join(' '));
+
+  const seen = new Set();
+  return items
+    .filter((item) => item.description && item.foodNutrients && hasRealCalories(item))
+    .map(toPackagedFood)
+    .sort((a, b) => scorePackaged(b, terms) - scorePackaged(a, terms))
+    .filter((food) => {
+      const key = productKey(food);
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+}
+
 // Retries once on a flaky connection. A bad key or rate limit won't fix itself.
-export async function searchFoods(query) {
+export async function searchFoods(query, type = 'basic') {
+  const search = type === 'packaged' ? searchPackaged : searchBasic;
   try {
-    return await searchOnce(query);
+    return await search(query);
   } catch (err) {
     if (err.isBadKey || err.isRateLimit) throw err;
-    return searchOnce(query);
+    return search(query);
   }
 }
 

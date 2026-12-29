@@ -2816,6 +2816,15 @@ select {
   margin-bottom: 8px;
 }
 
+.search-types {
+  margin-bottom: 14px;
+}
+
+.search-serving {
+  color: var(--text-muted);
+  font-size: 12px;
+}
+
 .saved-meal-foods {
   color: var(--text-dim);
   font-size: 12px;
