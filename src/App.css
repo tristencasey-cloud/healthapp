@@ -2755,6 +2755,76 @@ select {
   margin-bottom: 0;
 }
 
+/* ─── Paste from Claude (Diet) ─── */
+
+.paste-meal-btn {
+  width: 100%;
+  margin-bottom: 14px;
+}
+
+.paste-meal-text {
+  width: 100%;
+  margin-top: 10px;
+  padding: 12px;
+  background: var(--bg-input);
+  color: var(--text);
+  -webkit-text-fill-color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  /* iOS zooms in on anything smaller than 16px */
+  font-size: 16px;
+  resize: none;
+}
+
+.paste-meal-text::placeholder {
+  color: var(--text-dim);
+  -webkit-text-fill-color: var(--text-dim);
+}
+
+.paste-meal-text:focus {
+  outline: none;
+  border-color: var(--accent);
+}
+
+.paste-meal-problem {
+  color: var(--danger);
+  font-size: 13px;
+  margin-top: 6px;
+}
+
+.paste-meal-setup {
+  margin-top: 16px;
+  padding-top: 14px;
+  border-top: 1px solid var(--border);
+}
+
+.paste-meal-setup .btn-secondary {
+  width: 100%;
+  margin-top: 10px;
+}
+
+.paste-meal-item {
+  padding: 14px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.paste-meal-name {
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+
+.paste-meal-name .btn-delete {
+  padding: 8px 4px 8px 10px;
+}
+
+.paste-meal-macros {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+}
+
 /* ─── Exercise Session History (Fitness Progress) ─── */
 
 .progress-exercise-card {

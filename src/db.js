@@ -138,6 +138,12 @@ export async function addFoodLog(entry) {
   return (await getDB()).add('foodLogs', entry);
 }
 
+// Saves a whole meal at once, so it can't end up half logged
+export async function addFoodLogs(entries) {
+  const tx = (await getDB()).transaction('foodLogs', 'readwrite');
+  await Promise.all([...entries.map((entry) => tx.store.add(entry)), tx.done]);
+}
+
 export async function deleteFoodLog(id) {
   return (await getDB()).delete('foodLogs', id);
 }

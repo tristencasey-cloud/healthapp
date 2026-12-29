@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { CheckIcon } from '../components/icons';
 import { showToast } from '../components/Toast';
 import ProgressBar from '../components/ProgressBar';
+import PasteMeal from '../components/PasteMeal';
 import {
   getFoodLogsByDate,
   getAllFoodLibrary,
@@ -9,6 +10,7 @@ import {
   addWaterOz,
   getAllFoodLogs,
   addFoodLog,
+  addFoodLogs,
   addToFoodLibrary,
   deleteFoodLibraryItem,
   deleteFoodLog,
@@ -16,7 +18,6 @@ import {
 } from '../db';
 import { getGoals, saveGoals } from '../storage';
 import { localDateStr, formatDateFull } from '../utils/helpers';
-
 import { searchFoods, fetchMeasures } from '../utils/usda';
 
 const isSameFood = (a, b) => a.name.trim().toLowerCase() === b.trim().toLowerCase();
@@ -187,6 +188,12 @@ export default function Diet() {
     await loadFoods(date);
     await loadRecentFoods();
     setView('log');
+  }
+
+  async function logPastedMeal(entries) {
+    await addFoodLogs(entries.map((entry) => ({ date, ...entry })));
+    await loadFoods(date);
+    await loadRecentFoods();
   }
 
   async function logSelectedFood() {
@@ -420,6 +427,7 @@ export default function Diet() {
       </div>
       {view === 'log' && (
         <div className="section">
+          <PasteMeal onLog={logPastedMeal} />
           {foods.length > 0 ? (
             <div className="log-list">
               {foods.map((f) => (
@@ -544,7 +552,7 @@ export default function Diet() {
           ) : (
             <div className="empty-state">
               <span>Nothing logged yet</span>
-              <span className="empty-state-hint">Search or add food to get started</span>
+              <span className="empty-state-hint">Search, add or paste food to get started</span>
             </div>
           )}
         </div>

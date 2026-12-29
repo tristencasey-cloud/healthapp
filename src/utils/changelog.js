@@ -1,5 +1,12 @@
 export const CHANGELOG = [
   {
+    version: '0.9.5',
+    date: 'Dec 29, 2026',
+    changes: [
+      'Paste from Claude: send Claude a photo of your food, copy the answer, and review the macros before logging them',
+    ],
+  },
+  {
     version: '0.9.4',
     date: 'Dec 23, 2026',
     changes: [

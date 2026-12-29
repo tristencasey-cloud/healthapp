@@ -23,6 +23,7 @@ healthapp/
 │   ├── components/
 │   │   ├── BottomNav.jsx     # 3-tab bottom navigation
 │   │   ├── icons.jsx         # SVG icon components
+│   │   ├── PasteMeal.jsx     # Paste, review and log a meal estimate copied from Claude
 │   │   ├── ProgressBar.jsx   # Progress bar; clampAtGoal stops it turning red past the goal
 │   │   ├── Sparkline.jsx     # SVG sparkline chart
 │   │   └── Toast.jsx         # showToast(message, type) + ToastContainer
@@ -36,6 +37,7 @@ healthapp/
 │   │   ├── backup.js         # Parses backup files and repairs broken v0.9.0-0.9.3 ones
 │   │   ├── changelog.js      # Release notes; the first entry sets the app version
 │   │   ├── helpers.js        # Dates, durations, image compression
+│   │   ├── mealPaste.js      # Parses a pasted meal; holds the Claude Project instructions
 │   │   ├── splits.js         # SPLITS constant
 │   │   ├── tdee.js           # Mifflin-St Jeor TDEE and auto goals
 │   │   ├── usda.js           # USDA search and serving sizes
@@ -67,7 +69,7 @@ Six object stores in a database called `healthapp` (current `DB_VERSION = 3`):
 - **foodLogs** (keyPath: auto-increment `id`, indexed by `date`)
   - `date`: string (YYYY-MM-DD)
   - `name`, `calories`, `protein`, `carbs`, `fat`: number
-  - `source`: "api" | "manual" | "library"
+  - `source`: "api" | "manual" | "library" | "claude"
 
 - **foodLibrary** (keyPath: auto-increment `id`, indexed by `name`)
   - `name`, `calories`, `protein`, `carbs`, `fat`: number
@@ -165,6 +167,13 @@ Three main tabs via bottom nav: Overview, Fitness, Diet. Profile/Settings access
 - The library stores the serving that was picked, with it in the name ("Egg, Whole (2 × 1 large)"). Items saved before v0.9.4 hold per-100g values
 - Duplicate detection: checks `library` state before saving to library; shows an "Already in library" toast if duplicate
 - Scroll on results list blurs the search input (keyboard dismiss on mobile)
+
+### Paste from Claude
+- Button on the Log tab. The user sends a food photo to a Claude Project (covered by their Pro plan, no API key), copies the answer and pastes it here
+- `CLAUDE_INSTRUCTIONS` in `mealPaste.js` sets the format: `Food (portion) | 000 cal | 00 P | 00 C | 00 F`. `parseMeal` also reads tables and plain "280 cal, 52g protein" lines. Change the two together
+- Reads the clipboard on tap; if iOS blocks it or nothing parses, a text box opens instead
+- Nothing is logged until it's reviewed. Rows that can't be read are listed, not dropped
+- `addFoodLogs(entries)` saves the whole meal in one transaction
 
 ### Food Log Inline Edit
 - Tapping a logged food item's content area toggles an inline edit form below it
