@@ -22,6 +22,29 @@ export function exerciseKey(name) {
   return (name || '').trim().replace(/\s+/g, ' ').toLowerCase();
 }
 
+// Older lifts and templates have flat sets/reps/weight instead of setData
+export function withSetData({ exercise, setData, sets, reps, weight }) {
+  return {
+    exercise,
+    setData: setData ?? Array.from({ length: sets || 1 }, () => ({ reps, weight })),
+  };
+}
+
+// The sets from the last time an exercise was done before a date, warmups
+// included, as { date, setData }. Null if it has never been logged.
+export function lastSets(logs, name, beforeDate) {
+  const key = exerciseKey(name);
+  let last = null;
+  logs.forEach((log) => {
+    if (log.date >= beforeDate || (last && log.date < last.date)) return;
+    const lift = (log.lifts || []).find((l) => exerciseKey(l.exercise) === key);
+    if (!lift) return;
+    const { setData } = withSetData(lift);
+    if (setData.length > 0) last = { date: log.date, setData };
+  });
+  return last;
+}
+
 export function roundWeight(n) {
   return Math.round(n * 100) / 100;
 }

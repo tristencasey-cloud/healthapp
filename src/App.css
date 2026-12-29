@@ -973,6 +973,12 @@ select {
   margin-bottom: 10px;
 }
 
+.use-sets-btn {
+  display: block;
+  margin-top: 10px;
+  background: var(--bg-card);
+}
+
 /* ─── Search Bar ─── */
 
 .search-bar {

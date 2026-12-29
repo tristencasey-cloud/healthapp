@@ -22,7 +22,9 @@ import {
   exerciseKey,
   getLiftVolume,
   getMuscleGroup,
+  lastSets,
   roundWeight,
+  withSetData,
 } from '../utils/workouts';
 
 const EMPTY_CARDIO = { type: '', duration: '', distance: '', calories: '' };
@@ -121,6 +123,9 @@ export default function Fitness() {
     // Open editors point at a row index on the day being left
     closeSetEditor();
     cancelEditCardio();
+    // Filled in from sessions before the day being left
+    setActiveTemplate(null);
+    setExerciseHistory(null);
     const timer = readSavedTimer();
     setTimerStart(timer?.startedAt ?? null);
     setTimerDate(timer?.date ?? null);
@@ -274,6 +279,17 @@ export default function Fitness() {
     loadExerciseNames();
   }
 
+  // Adds the same sets as last time and opens them for editing
+  async function repeatLastSets() {
+    const { setData } = withSetData(exerciseHistory.lifts[0]);
+    const key = exerciseKey(liftExercise);
+    const exercise = exerciseNames.find((n) => exerciseKey(n) === key) ?? liftExercise.trim();
+    const lifts = [...workout.lifts, { exercise, setData }];
+    if (!(await updateWorkout({ lifts }))) return;
+    resetLiftForm();
+    openSetEditor(lifts.length - 1, setData);
+  }
+
   function resetLiftForm() {
     setLiftExercise('');
     setLiftSets('');
@@ -286,10 +302,10 @@ export default function Fitness() {
 
   // Reps and weight stay as text while editing. Parsing on every keystroke would
   // eat the decimal point in "52.5".
-  function openSetEditor(index) {
+  function openSetEditor(index, setData = workout.lifts[index].setData) {
     setEditingLiftIdx(index);
     setEditSets(
-      workout.lifts[index].setData.map((set) => ({
+      setData.map((set) => ({
         ...set,
         reps: set.reps ? String(set.reps) : '',
         weight: set.weight ? String(set.weight) : '',
@@ -447,17 +463,18 @@ export default function Fitness() {
   }
 
   // Checks are keyed by position so an exercise can appear twice in a template
-  function openTemplate(template) {
-    setActiveTemplate(template);
-    setTemplateChecks(Object.fromEntries(template.exercises.map((ex, i) => [i, true])));
-  }
-
-  // Older lifts and templates have flat sets/reps/weight instead of setData
-  function withSetData({ exercise, setData, sets, reps, weight }) {
-    return {
-      exercise,
-      setData: setData ?? Array.from({ length: sets }, () => ({ reps, weight })),
-    };
+  // Each exercise starts from the last time it was done, or from the template if
+  // it's never been logged.
+  async function openTemplate(template) {
+    const logs = await getAllWorkoutLogs();
+    const exercises = template.exercises.map((ex) => {
+      const last = lastSets(logs, ex.exercise, date);
+      return last
+        ? { exercise: ex.exercise, setData: last.setData, lastDate: last.date }
+        : withSetData(ex);
+    });
+    setActiveTemplate({ ...template, exercises });
+    setTemplateChecks(Object.fromEntries(exercises.map((ex, i) => [i, true])));
   }
 
   async function applyTemplate() {
@@ -826,7 +843,10 @@ export default function Fitness() {
                     </label>
                     <div className="template-exercise-info">
                       <div className="template-exercise-name">{ex.exercise}</div>
-                      <div className="template-exercise-detail">{formatPlan(ex)}</div>
+                      <div className="template-exercise-detail">
+                        {formatLift(ex)}
+                        {ex.lastDate && ` · from ${formatDate(ex.lastDate)}`}
+                      </div>
                     </div>
                   </div>
                 );
@@ -1224,6 +1244,9 @@ export default function Fitness() {
                       {i < exerciseHistory.lifts.length - 1 ? ', ' : ''}
                     </span>
                   ))}
+                  <button className="btn-small use-sets-btn" onClick={repeatLastSets}>
+                    Use these sets
+                  </button>
                 </div>
               )}
               <div className="form-row">
