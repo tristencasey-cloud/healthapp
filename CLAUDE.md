@@ -10,7 +10,8 @@ Personal health and fitness PWA built with React + Vite. Designed to feel like a
 - **PWA**: `vite-plugin-pwa` handles manifest.json and service worker generation
 - **Deployment**: GitHub Actions publishes to GitHub Pages on every push to `main`
 - **API**: USDA FoodData Central (personal API key in `src/utils/usda.js`; it ships in the bundle, so it is public) for food search: SR Legacy (basic foods) and Branded (packaged)
-- **Styling**: Plain CSS with CSS variables, dark mode only, mobile-first
+- **Styling**: Plain CSS with CSS variables, five themes (four dark, one light), mobile-first
+- **Drag and drop**: `@dnd-kit`, only in `LayoutEditor.jsx`. Charts are our own SVG, no chart library
 
 ## Project Structure
 
@@ -21,36 +22,62 @@ healthapp/
 │   └── deploy.yml            # Lints, builds and publishes when main changes
 ├── src/
 │   ├── components/
-│   │   ├── BarChart.jsx      # Daily bars with a goal line, tap or drag to pick a day
-│   │   ├── BottomNav.jsx     # 3-tab bottom navigation
-│   │   ├── icons.jsx         # SVG icon components
+│   │   ├── cards/            # One component per card on Overview and Progress
+│   │   │   ├── progressCards.js  # The list of Progress cards, in default order
+│   │   │   ├── overviewCards.jsx # Overview's cards and their list
+│   │   │   ├── fitnessCards.jsx, dietCards.jsx, BodyMapCard, TrophiesCard
+│   │   │   └── HalfCard.jsx, YearCard.jsx  # Shared by several cards
+│   │   ├── charts/           # LineChart, BarChart, MiniBars, ShareBars, YearCalendar, Sparkline
+│   │   ├── settings/         # Customize and Data tabs, accent picker, profile photo
+│   │   ├── BodyMap.jsx       # Front and back figure, colors per muscle
+│   │   ├── bodyShapes.js     # The figure's shapes (MIT, credit in the file)
+│   │   ├── BottomNav.jsx     # Three or four tabs
+│   │   ├── Card.jsx          # Frame every card shares
+│   │   ├── CardGrid.jsx      # Lays out a page's cards from the saved layout
+│   │   ├── LayoutEditor.jsx  # Edit mode: reorder, resize, add, remove, reset
+│   │   ├── MuscleEditor.jsx  # Fix which muscles an exercise trains
 │   │   ├── PasteMeal.jsx     # Paste, review and log a meal estimate copied from Claude
 │   │   ├── ProgressBar.jsx   # Progress bar; clampAtGoal stops it turning red past the goal
 │   │   ├── SaveMeal.jsx      # Pick foods from the day's log and save them as a meal
-│   │   ├── Sparkline.jsx     # SVG sparkline chart
+│   │   ├── StrengthChart.jsx # One-rep max over time with PRs marked
 │   │   ├── Toast.jsx         # showToast(message, type) + ToastContainer
 │   │   └── WeekCard.jsx      # Last 7 days summary on Overview
 │   ├── pages/
-│   │   ├── Overview.jsx      # Dashboard with daily summary
-│   │   ├── Fitness.jsx       # Lifts, cardio, timer, templates, progress
+│   │   ├── Overview.jsx      # Today, as a card grid
+│   │   ├── Fitness.jsx       # Lifts, cardio, timer, templates
 │   │   ├── Diet.jsx          # Food logging, search, library, water
-│   │   ├── Profile.jsx       # Settings, goals, body stats, photos, backup
-│   │   ├── History.jsx       # Daily calories and macros, opened from the weekly card
+│   │   ├── Progress.jsx      # Fitness and Diet progress cards
+│   │   ├── MusclePage.jsx    # One muscle: sets per week, target, exercises
+│   │   ├── ExercisePage.jsx  # One exercise: max, goal, rep bests, history
+│   │   ├── CardPage.jsx      # Full version of a half-width card
+│   │   ├── Profile.jsx       # Settings: profile, goals, body, customize, data
+│   │   ├── Welcome.jsx       # First open on a new install: diet, fitness or both
 │   │   └── Changelog.jsx     # "What's New" screen (tap the version in the header)
 │   ├── utils/
 │   │   ├── backup.js         # Parses backup files and repairs broken v0.9.0-0.9.3 ones
 │   │   ├── changelog.js      # Release notes; the first entry sets the app version
+│   │   ├── energy.js         # Weight trend and real calorie burn
+│   │   ├── features.js       # What's turned on: focus, tabs, sections, nutrients, cards
+│   │   ├── format.js         # Number and relative date text
 │   │   ├── helpers.js        # Dates, durations, image compression
+│   │   ├── layout.js         # Reads and saves card layouts
 │   │   ├── mealPaste.js      # Parses a pasted meal; holds the Claude Project instructions
+│   │   ├── muscles.js        # Exercise name to muscles
+│   │   ├── ranges.js         # 4 weeks / 3 months / 1 year / all, and chart bins
 │   │   ├── splits.js         # SPLITS constant
-│   │   ├── stats.js          # Daily totals, averages and the 7 day summary
+│   │   ├── stats.js          # Daily totals, averages, streaks and the 7 day summary
+│   │   ├── strength.js       # One-rep max, PRs, goal dates, sets per muscle, recovery
 │   │   ├── tdee.js           # Mifflin-St Jeor TDEE and auto goals
+│   │   ├── theme.js          # Applies the theme and works out readable accent colors
+│   │   ├── trophies.js       # Milestones
 │   │   ├── usda.js           # USDA search and serving sizes
-│   │   └── workouts.js       # Max weight, volume, last sets, exercise matching, muscle groups
+│   │   └── workouts.js       # Max weight, volume, last sets, exercise matching
 │   ├── db.js                 # IndexedDB setup and all CRUD operations
-│   ├── storage.js            # localStorage helpers
-│   ├── App.jsx               # App shell: tabs, header, swipe navigation
-│   ├── App.css               # All styles
+│   ├── storage.js            # localStorage helpers and default settings
+│   ├── settings.jsx          # useSettings(): settings shared across the app
+│   ├── useHistory.js         # Loads every log once for the Progress and Overview cards
+│   ├── App.jsx               # App shell: tabs, open pages, header, swipe navigation
+│   ├── App.css               # All styles; themes at the top
 │   └── main.jsx              # React entry point
 ├── index.html
 ├── vite.config.js
@@ -104,7 +131,14 @@ Seven object stores in a database called `healthapp` (current `DB_VERSION = 4`):
 
 - `userProfile`: `{ age, sex, heightFt, heightIn, weight, activityLevel }`
 - `userGoals`: `{ calories, protein, carbs, fat, workoutsPerWeek, waterGoal, mode, weightGoal }`
-- `appSettings`: `{ theme, split, accentColor }` — `split` is `'none' | 'ppl' | 'upper_lower' | 'bro'`; `accentColor` is a hex string (default `'#e8734a'`)
+- `appSettings` (defaults in `storage.js`; read and change it with `useSettings()`):
+  - `theme`: `'charcoal' | 'black' | 'midnight' | 'forest' | 'light'`. Older installs have `'dark'`, which counts as charcoal
+  - `accentColor`: hex string. `split`: `'none' | 'ppl' | 'upper_lower' | 'bro'`
+  - `focus`: `'both' | 'fitness' | 'diet'`
+  - `tabOrder`, `startTab`, `progressArea` (which half of Progress was open last)
+  - `hiddenSections`, `hiddenNutrients`: keys that are turned off
+  - `layouts`: `{ overview, 'progress-fitness', 'progress-diet' }`, each `{ cards: [{ id, size }], hidden: [id] }`
+  - `exerciseMuscles`, `setTargets`, `liftGoals`: muscle fixes, weekly set targets and goal maxes
 - `profilePhoto`, `lastExportDate`, `lastSeenVersion`, `workoutTimerStart` (`{ date, startedAt }` while a workout is running)
 
 ## DB Functions (`src/db.js`)
@@ -118,7 +152,7 @@ Key functions beyond basic CRUD:
 - `getWaterLog(date)` — get water log for a specific date (`{ date, oz }`)
 - `addWaterOz(date, oz)` — add (or subtract) in one transaction, returns the new total
 - `importAllData(data)` — replace everything in one transaction; rolls back if any row fails; `null` leaves a store alone
-- `getAllWorkoutLogs()` — all workout logs across all dates (used for Progress tab)
+- `getAllWorkoutLogs()` — all workout logs across all dates (used by `useHistory`)
 - `getAllExerciseNames()` — unique exercise names from all workout logs, sorted (used for autocomplete)
 - `getAllCardioTypes()` — unique cardio type strings from all workout logs, sorted (used for autocomplete)
 - `getExerciseHistory(name)` — returns `[{ date, lifts }]` sorted newest first for a given exercise name
@@ -131,7 +165,22 @@ Key functions beyond basic CRUD:
 
 ## Navigation
 
-Three main tabs via bottom nav: Overview, Fitness, Diet. Profile/Settings accessed via gear icon in header, renders as a full page overlay.
+Overview, Fitness, Diet and Progress in the bottom nav. Fitness or Diet is missing when `focus` is set to the other one. The user picks the order and the start tab (`visibleTabs()` in `features.js`).
+
+Settings, the changelog, and the muscle, exercise and card pages open on top of the tab as a stack in `App.jsx` (`onOpen({ type, ...props })`, `onClose()`). The tab stays mounted underneath and going back restores the scroll position.
+
+## Turning Things Off
+
+- `utils/features.js` decides what shows: `usesArea(settings, 'diet')`, `showsSection(settings, 'water')`, `shownNutrients(settings)`. Ask these, don't read `focus` directly
+- Hiding never deletes or stops saving. A hidden macro is still written with each food
+- Anything new needs to work with one part turned off
+
+## Cards (Overview and Progress)
+
+- A card is an entry in a list: `{ id, title, about, area, Component }`, plus `size: 'half'`, `fullOnly`, `optional` (starts under "Add cards"), `optionalIn`, `section` and `needsMacros`
+- Every card gets `{ history, goals, range, size, onOpen }` and draws its own half version when `size === 'half'`. Tapping a half card on Progress opens the full one (`opens`)
+- Never rename an `id`, saved layouts use them. New cards show up at the end for people with a saved layout
+- `saveableLayout` keeps cards that are hidden right now in their place. A half card with nothing beside it stretches
 
 ## Conventions
 
@@ -149,8 +198,11 @@ Three main tabs via bottom nav: Overview, Fitness, Diet. Profile/Settings access
 
 ## CSS Conventions (`src/App.css`)
 
+- Themes are the `[data-theme]` blocks at the top. Use the variables, never a fixed color. Colors with some transparency are `color-mix(in srgb, var(--x) 12%, transparent)`
+- `--accent` is for fills and lines, `--accent-ink` for text, `--accent-text` for text on an accent fill. `theme.js` adjusts them so any accent is readable on any theme (4.5:1 for text, 3:1 for fills)
+- In charts, text is never in a series color. `--up` and `--down` are blue and orange so they work for color blind people
 - `.app-header` is sticky with a solid background. iOS 26+ blurs content that scrolls behind the clock in installed apps, so nothing should. Don't put `overflow` on `body`, it breaks the sticky header
-- The status bar style in `index.html` is `default`. iOS only reads it when the app is added to the home screen, so installs from before v0.9.6 still draw behind the clock (`--safe-top` handles both)
+- The status bar style in `index.html` is `default`. iOS only reads it when the app is added to the home screen, so installs from before v0.9.6 still draw behind the clock (`--safe-top` handles both). Those have white clock text, so the light theme keeps a dark strip there
 - `--nav-height: 62px` — bottom nav height (excluding safe-area inset)
 - `.form-card` — uses `border: 1px solid var(--border-light)` (same as other cards; do NOT use dashed)
 - `.edit-field` + `.edit-field-label` — labeled wrapper pattern for edit inputs: flex column with a 10px uppercase label above the input. Used in lift edit and food log edit.
@@ -219,7 +271,7 @@ Three main tabs via bottom nav: Overview, Fitness, Diet. Profile/Settings access
 
 ## Fitness Page (`src/pages/Fitness.jsx`)
 
-Three tabs: **Lifts**, **Cardio**, **Progress**.
+Two tabs: **Lifts** and **Cardio**. Charts and history live on the Progress page.
 
 ### Split Day Row
 - Shown below the tab bar when `settings.split !== 'none'`
@@ -255,10 +307,23 @@ Three tabs: **Lifts**, **Cardio**, **Progress**.
 - "Use these sets" on the Add Exercise hint adds last time's sets and opens the set editor
 - "Save as Template" saves today's lifts
 
-### Progress Tab
-- Built from `getAllWorkoutLogs()` via `buildExerciseMap()` every time the tab opens
-- Sort by A–Z / Recent / PR, optional muscle group sections (`getMuscleGroup()`, rules checked in order)
-- Tapping a card shows up to 10 recent sessions
+## Progress Page (`src/pages/Progress.jsx`)
+
+- Fitness and Diet cards, with a switch between them when `focus` is `'both'`
+- The numbers are estimates and the cards say so. Don't show one without enough data behind it
+
+### Muscles
+- `musclesFor(name, fixes)` guesses from the exercise name: rules are checked in order and common typos are handled. Fixes from the exercise page win (`exerciseMuscles`)
+- Main muscles count as a full set, helpers as half. Warmups don't count
+- "Sets" is the last 7 days against a target (10 unless changed). "Recovery" goes by time and number of sets
+
+### Strength
+- One-rep max is Epley, from sets of 12 reps or fewer. PRs are new bests for that estimate
+- Goal dates come from a straight line through recent sessions, and only show when it's going up
+
+### Real Burn (`energy.js`)
+- Average calories eaten over the last 4 weeks, minus what the weight trend gained or lost at 3,500 calories a pound
+- Needs 20 logged days and 6 weigh-ins over 18 days. Days that look half logged and today are left out
 
 ## Overview Page (`src/pages/Overview.jsx`)
 
@@ -270,7 +335,7 @@ Three tabs: **Lifts**, **Cardio**, **Progress**.
 ### Last 7 Days
 - `weekSummary()` in `stats.js`: the last 7 full days next to the 7 before. Today is left out because it isn't over
 - Averages skip days with no food logged. The Consistency card is separate and counts the calendar week from Sunday
-- Tapping the card opens History (state in `App.jsx`, like Changelog). Its goal line is the current goal, since old goals aren't stored
+- Tapping the card opens Progress. Goal lines there are the current goal, since old goals aren't stored
 
 ### Weight Trend
 - Shows the latest weigh-in no matter how old; the chart covers the last 30 days
@@ -279,14 +344,18 @@ Three tabs: **Lifts**, **Cardio**, **Progress**.
 
 ### Goals Section
 - Auto mode follows the profile: TDEE, minus 500 for "Lose Weight" or plus 300 for "Gain Weight" (`calculateAutoGoals`)
+- Hidden macros don't show here
 - All goal number inputs (calories, protein, carbs, fat, workoutsPerWeek) use `type="text" inputMode="numeric"` — iOS zero-deletion safe
 - Workout Split `<select>` below Workouts Per Week — saves to `appSettings.split` via `saveSettings()`
 - Changing the split type here controls which pill buttons appear on the Fitness page
 
-### Customization Tab
-- Accent color: presets (`ACCENT_PRESETS`), native color picker, hex input. `applyAccent` in `App.jsx` sets `--accent`, `--accent-soft` and `--accent-glow`, and runs before first render
-- Profile photo with crop (`react-easy-crop`)
+### Customize Tab (`components/settings/CustomizeSettings.jsx`)
+- What you track, theme, accent color, tab order, start page, sections and nutrients
+- `applyTheme` in `theme.js` sets the theme and accent before first render
+
+### Data Tab
 - Export/import: one JSON file with all seven stores plus profile, goals, settings and profile photo. Backups from before v0.9.6 have no `savedMeals`, so importing one leaves saved meals alone
+- Imported settings go on top of the current ones, so an older backup doesn't reset layouts or the theme
 
 ### Body Weight Log
 - Date picker (defaults to today via `localDateStr()`, capped at today via `max` attribute)
@@ -319,7 +388,7 @@ npm run lint    # eslint
 
 - No unit toggle (metric vs imperial)
 - Exercise autocomplete is basic substring matching
-- Swiping changes tabs, not dates
+- Swiping changes tabs, not dates. Put `data-no-swipe` on anything that's dragged sideways
 - Progress photo storage uses base64 in IndexedDB which can get heavy over time
 - Packaged food data comes from USDA label submissions, so some entries are old or wrong
 - Gram presets (100g, 150g, 200g, 1oz quick-fill buttons) not yet implemented on the serving input

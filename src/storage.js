@@ -87,7 +87,7 @@ export function markExported() {
 }
 
 const DEFAULT_SETTINGS = {
-  theme: 'dark',
+  theme: 'charcoal', // see utils/theme.js
   split: 'none',
   accentColor: '#e8734a',
   focus: 'both', // both | fitness | diet

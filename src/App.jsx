@@ -18,7 +18,7 @@ import Welcome from './pages/Welcome';
 import { VERSION, VERSION_LABEL } from './utils/changelog';
 import { visibleTabs } from './utils/features';
 import { localDateStr } from './utils/helpers';
-import { applyAccent } from './utils/theme';
+import { applyTheme } from './utils/theme';
 import './App.css';
 
 const TAB_PAGES = { overview: Overview, fitness: Fitness, diet: Diet, progress: Progress };
@@ -59,7 +59,10 @@ function Shell() {
 
   const top = stack[stack.length - 1]?.type;
 
-  useLayoutEffect(() => applyAccent(settings.accentColor), [settings.accentColor]);
+  useLayoutEffect(
+    () => applyTheme(settings.theme, settings.accentColor),
+    [settings.theme, settings.accentColor]
+  );
 
   // Ask what to track on a brand new install, never on one that has data
   useEffect(() => {

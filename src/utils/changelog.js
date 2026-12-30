@@ -1,5 +1,22 @@
 export const CHANGELOG = [
   {
+    version: '0.10.0',
+    date: 'Dec 29, 2026',
+    changes: [
+      'New Progress tab for lifting and diet, with graphs you can drag across for 4 weeks, 3 months, 1 year or everything',
+      'Body map: see which muscles you trained this week, which are recovered and which are getting stronger. Tap one for its stats',
+      'Every exercise has its own page: estimated one-rep max, PRs, a goal weight and a rough date you could hit it',
+      'Weight next to calories, the calories you really burn, goal days, top foods and water history',
+      'Year calendars and trophies for training and eating',
+      'Choose Diet, Fitness or both. The part you turn off disappears everywhere and keeps its data',
+      'Tap Edit on Overview or Progress to reorder, resize, add or remove cards',
+      'Five themes, including a light one. Your accent color works on all of them',
+      'Pick your tab order and the page the app opens on, and hide sections or macros you do not use',
+      'Settings has a Customize tab, and backups moved to their own Data tab',
+      'The Progress tab in Fitness and the History screen are now part of Progress',
+    ],
+  },
+  {
     version: '0.9.6',
     date: 'Dec 29, 2026',
     changes: [

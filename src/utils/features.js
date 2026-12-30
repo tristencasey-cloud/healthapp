@@ -28,6 +28,16 @@ export function visibleTabs(settings) {
   );
 }
 
+// Moves one of the visible tabs. Hidden ones keep their spot.
+export function moveTab(settings, id, step) {
+  const visible = visibleTabs(settings);
+  const from = visible.indexOf(id);
+  [visible[from], visible[from + step]] = [visible[from + step], id];
+  const queue = [...visible];
+  const all = visibleTabs({ ...settings, focus: 'both' });
+  return all.map((tab) => (visible.includes(tab) ? queue.shift() : tab));
+}
+
 export const SECTIONS = [
   { key: 'cardio', area: 'fitness', label: 'Cardio' },
   { key: 'timer', area: 'fitness', label: 'Workout timer' },

@@ -44,15 +44,22 @@ export default function Sparkline({ data, width = 280, height = 60, color = 'var
         </linearGradient>
       </defs>
       <path d={fillD} fill={`url(#${gradientId})`} />
-      <path d={pathD} fill="none" stroke={color} strokeWidth="2" strokeLinecap="round" />
-      {values.length > 0 && (
-        <circle
-          cx={padding + chartW}
-          cy={padding + chartH - ((values[values.length - 1] - min) / range) * chartH}
-          r="3"
-          fill={color}
-        />
-      )}
+      <path
+        d={pathD}
+        fill="none"
+        stroke={color}
+        strokeWidth="2"
+        strokeLinecap="round"
+        vectorEffect="non-scaling-stroke"
+      />
+      {/* A dot drawn as a line of no length, so it stays round when the chart stretches */}
+      <path
+        d={`M ${lastX},${padding + chartH - ((values.at(-1) - min) / range) * chartH} h 0`}
+        stroke={color}
+        strokeWidth="6"
+        strokeLinecap="round"
+        vectorEffect="non-scaling-stroke"
+      />
     </svg>
   );
 }

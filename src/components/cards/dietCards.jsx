@@ -383,10 +383,10 @@ export function BurnCard({ history, goals, size }) {
       </dl>
       {goals.calories > 0 && (
         <p className="card-footnote">
-          Eating your goal of {whole(goals.calories)} should{' '}
+          At your goal of {whole(goals.calories)} a day, expect to{' '}
           {Math.abs(expected) < 0.15
-            ? 'keep you about where you are.'
-            : `${expected < 0 ? 'lose' : 'gain'} you about ${short(Math.abs(expected))} lbs a week.`}
+            ? 'stay about where you are.'
+            : `${expected < 0 ? 'lose' : 'gain'} about ${short(Math.abs(expected))} lbs a week.`}
         </p>
       )}
     </Card>

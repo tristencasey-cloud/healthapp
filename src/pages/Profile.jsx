@@ -1,52 +1,23 @@
-import { useCallback, useEffect, useState } from 'react';
-import { createPortal } from 'react-dom';
-import Cropper from 'react-easy-crop';
+import { useEffect, useState } from 'react';
 import { showToast } from '../components/Toast';
 import Sparkline from '../components/charts/Sparkline';
-import {
-  getAllWorkoutLogs,
-  getAllFoodLogs,
-  getAllFoodLibrary,
-  getAllWaterLogs,
-  getAllTemplates,
-  getAllMeals,
-  importAllData,
-  getAllBodyStats,
-  saveBodyStat,
-  deleteBodyStat,
-} from '../db';
-import {
-  getProfile,
-  getGoals,
-  getSettings,
-  getProfilePhoto,
-  getLastExportDate,
-  saveProfilePhoto,
-  markExported,
-  saveProfile,
-  saveGoals,
-  saveSettings,
-  removeProfilePhoto,
-} from '../storage';
+import { getAllBodyStats, saveBodyStat, deleteBodyStat } from '../db';
+import { getProfile, getGoals, saveProfile, saveGoals } from '../storage';
 import { useSettings } from '../settings';
-import FocusPicker from '../components/FocusPicker';
-import { usesArea } from '../utils/features';
+import CustomizeSettings from '../components/settings/CustomizeSettings';
+import DataSettings from '../components/settings/DataSettings';
+import ProfilePhoto from '../components/settings/ProfilePhoto';
+import { shownNutrients, usesArea } from '../utils/features';
 import { localDateStr, compressImage, formatDate } from '../utils/helpers';
 import { calculateTDEE, calculateAutoGoals } from '../utils/tdee';
-import { parseBackup } from '../utils/backup';
 import { SPLITS } from '../utils/splits';
 
-const ACCENT_PRESETS = [
-  '#F97316',
-  '#3B82F6',
-  '#8B5CF6',
-  '#10B981',
-  '#F43F5E',
-  '#06B6D4',
-  '#EC4899',
-  '#F59E0B',
-  '#84CC16',
-  '#6366F1',
+const SECTIONS = [
+  { key: 'profile', label: 'Profile' },
+  { key: 'goals', label: 'Goals' },
+  { key: 'body', label: 'Body' },
+  { key: 'customize', label: 'Customize' },
+  { key: 'data', label: 'Data' },
 ];
 
 // In auto mode the goals track the profile, so recalculate on every change
@@ -72,134 +43,6 @@ export default function Profile({ onClose }) {
   const [photos, setPhotos] = useState([]);
   const [photoViewer, setPhotoViewer] = useState(null);
   const [showAllWeights, setShowAllWeights] = useState(false);
-  const [hexInput, setHexInput] = useState((settings.accentColor || '#e8734a').replace('#', ''));
-  const [profilePhoto, setProfilePhoto] = useState(() => getProfilePhoto());
-  const [importStatus, setImportStatus] = useState('idle');
-  const [pendingImport, setPendingImport] = useState(null);
-  const [lastExport, setLastExport] = useState(() => getLastExportDate());
-
-  function getBackupStatus() {
-    if (!lastExport) return { label: 'Never backed up', overdue: true };
-    const days = Math.floor((Date.now() - new Date(lastExport).getTime()) / 86400000);
-    let label = `Backed up ${days} days ago`;
-    if (days === 0) label = 'Backed up today';
-    else if (days === 1) label = 'Backed up yesterday';
-    else if (days >= 60) label = `Backed up ${Math.floor(days / 30)} months ago`;
-    return { label, overdue: days >= 30 };
-  }
-
-  const [showCrop, setShowCrop] = useState(false);
-  const [cropSrc, setCropSrc] = useState(null);
-  const [crop, setCrop] = useState({
-    x: 0,
-    y: 0,
-  });
-  const [zoom, setZoom] = useState(1);
-  const [croppedAreaPixels, setCroppedAreaPixels] = useState(null);
-  const onCropComplete = useCallback((area, areaPixels) => setCroppedAreaPixels(areaPixels), []);
-
-  async function cropToSquare(src, area) {
-    const img = new Image();
-    img.src = src;
-    await new Promise((resolve) => {
-      img.onload = resolve;
-    });
-    const canvas = document.createElement('canvas');
-    const size = Math.min(area.width, area.height);
-    canvas.width = size;
-    canvas.height = size;
-    canvas.getContext('2d').drawImage(img, area.x, area.y, size, size, 0, 0, size, size);
-    return canvas.toDataURL('image/jpeg', 0.75);
-  }
-
-  async function saveCrop() {
-    if (!croppedAreaPixels || !cropSrc) return;
-    const cropped = await cropToSquare(cropSrc, croppedAreaPixels);
-    saveProfilePhoto(cropped);
-    setProfilePhoto(cropped);
-    setShowCrop(false);
-    setCropSrc(null);
-  }
-
-  function openCrop() {
-    setCropSrc(profilePhoto);
-    setCrop({
-      x: 0,
-      y: 0,
-    });
-    setZoom(1);
-    setShowCrop(true);
-  }
-
-  async function exportData() {
-    const [workoutLogs, foodLogs, foodLibrary, allBodyStats, waterLogs, templates, savedMeals] =
-      await Promise.all([
-        getAllWorkoutLogs(),
-        getAllFoodLogs(),
-        getAllFoodLibrary(),
-        getAllBodyStats(),
-        getAllWaterLogs(),
-        getAllTemplates(),
-        getAllMeals(),
-      ]);
-    const backup = {
-      version: 1,
-      exportedAt: new Date().toISOString(),
-      indexedDB: {
-        workoutLogs,
-        foodLogs,
-        foodLibrary,
-        bodyStats: allBodyStats,
-        waterLogs,
-        templates,
-        savedMeals,
-      },
-      localStorage: {
-        profile: getProfile(),
-        goals: getGoals(),
-        settings: getSettings(),
-        profilePhoto: getProfilePhoto(),
-      },
-    };
-    const blob = new Blob([JSON.stringify(backup)], {
-      type: 'application/json',
-    });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = `healthapp-backup-${localDateStr()}.json`;
-    link.click();
-    // Safari can still be reading the blob when click() returns
-    setTimeout(() => URL.revokeObjectURL(url), 60000);
-    markExported();
-    setLastExport(new Date().toISOString());
-  }
-
-  function handleImportFile(file) {
-    if (file) setPendingImport(file);
-  }
-
-  async function confirmImport() {
-    const file = pendingImport;
-    setPendingImport(null);
-    setImportStatus('loading');
-    try {
-      const { data, local, missingBodyStats } = parseBackup(await file.text());
-      await importAllData(data);
-      saveProfile(local.profile || {});
-      saveGoals(local.goals || {});
-      // On top of the current ones, so an older backup can't reset newer settings
-      saveSettings({ ...getSettings(), ...local.settings });
-      if (local.profilePhoto) saveProfilePhoto(local.profilePhoto);
-      else removeProfilePhoto();
-      await reloadFromStorage();
-      showToast(missingBodyStats ? 'Imported (backup had no body stats)' : 'Import successful');
-    } catch {
-      showToast('Import failed. Your data was not changed', 'error');
-    } finally {
-      setImportStatus('idle');
-    }
-  }
 
   // Without this, the next edit would save the pre-import values back over the
   // imported ones.
@@ -207,25 +50,7 @@ export default function Profile({ onClose }) {
     setProfile(getProfile());
     setGoals(getGoals());
     reloadSettings();
-    setHexInput(getSettings().accentColor.replace('#', ''));
-    setProfilePhoto(getProfilePhoto());
     await loadBodyStats();
-  }
-
-  function handleAccentChange(hex) {
-    const color = hex.startsWith('#') ? hex : `#${hex}`;
-    updateSettings({ accentColor: color });
-    setHexInput(color.replace('#', ''));
-  }
-
-  function commitHexInput() {
-    const raw = hexInput.trim();
-    const hex = raw.startsWith('#') ? raw : `#${raw}`;
-    if (/^#[0-9a-fA-F]{6}$/.test(hex)) {
-      handleAccentChange(hex);
-    } else {
-      setHexInput((settings.accentColor || '#e8734a').replace('#', ''));
-    }
   }
 
   useEffect(() => {
@@ -315,20 +140,6 @@ export default function Profile({ onClose }) {
     input.value = '';
   }
 
-  async function handleProfilePhotoUpload(e) {
-    const input = e.target;
-    const file = input.files?.[0];
-    if (!file) return;
-    try {
-      const photo = await compressImage(file, 400, 0.85);
-      saveProfilePhoto(photo);
-      setProfilePhoto(photo);
-    } catch {
-      showToast("Couldn't load that photo", 'error');
-    }
-    input.value = '';
-  }
-
   function flashSaved() {
     showToast('Saved');
   }
@@ -348,43 +159,19 @@ export default function Profile({ onClose }) {
           ×
         </button>
       </div>
-      <div className="tab-row">
-        <button
-          className={`tab-btn ${section === 'profile' ? 'active' : ''}`}
-          onClick={() => setSection('profile')}
-        >
-          Profile
-        </button>
-        <button
-          className={`tab-btn ${section === 'goals' ? 'active' : ''}`}
-          onClick={() => setSection('goals')}
-        >
-          Goals
-        </button>
-        <button
-          className={`tab-btn ${section === 'body' ? 'active' : ''}`}
-          onClick={() => setSection('body')}
-        >
-          Body
-        </button>
-        <button
-          className={`tab-btn ${section === 'customize' ? 'active' : ''}`}
-          onClick={() => setSection('customize')}
-        >
-          Customization
-        </button>
+      <div className="tab-row settings-tabs">
+        {SECTIONS.map(({ key, label }) => (
+          <button
+            key={key}
+            className={`tab-btn ${section === key ? 'active' : ''}`}
+            onClick={() => setSection(key)}
+          >
+            {label}
+          </button>
+        ))}
       </div>
       {section === 'profile' && (
         <div className="section">
-          <div className="form-card">
-            <h3 className="card-title">What do you track?</h3>
-            <FocusPicker value={settings.focus} onChange={(focus) => updateSettings({ focus })} />
-            <p className="text-muted focus-note">
-              {settings.focus === 'both'
-                ? 'You see everything.'
-                : `${settings.focus === 'diet' ? 'Fitness' : 'Diet'} is hidden. Nothing gets deleted, and it all comes back if you switch.`}
-            </p>
-          </div>
           <div className="form-card">
             {usesDiet && (
               <>
@@ -468,6 +255,7 @@ export default function Profile({ onClose }) {
               </div>
             )}
           </div>
+          <ProfilePhoto />
         </div>
       )}
       {section === 'goals' && (
@@ -504,58 +292,21 @@ export default function Profile({ onClose }) {
                     Updates when you change your profile.
                   </p>
                 )}
-                <div className="input-group">
-                  <label>Daily Calories</label>
-                  <input
-                    type="text"
-                    inputMode="numeric"
-                    value={goals.calories === 0 ? '' : String(goals.calories)}
-                    onChange={(e) => {
-                      const val = e.target.value.replace(/\D/g, '');
-                      updateGoals('calories', parseInt(val) || 0);
-                    }}
-                    disabled={goals.mode === 'auto'}
-                  />
-                </div>
-                <div className="input-group">
-                  <label>Protein (g)</label>
-                  <input
-                    type="text"
-                    inputMode="numeric"
-                    value={goals.protein === 0 ? '' : String(goals.protein)}
-                    onChange={(e) => {
-                      const val = e.target.value.replace(/\D/g, '');
-                      updateGoals('protein', parseInt(val) || 0);
-                    }}
-                    disabled={goals.mode === 'auto'}
-                  />
-                </div>
-                <div className="input-group">
-                  <label>Carbs (g)</label>
-                  <input
-                    type="text"
-                    inputMode="numeric"
-                    value={goals.carbs === 0 ? '' : String(goals.carbs)}
-                    onChange={(e) => {
-                      const val = e.target.value.replace(/\D/g, '');
-                      updateGoals('carbs', parseInt(val) || 0);
-                    }}
-                    disabled={goals.mode === 'auto'}
-                  />
-                </div>
-                <div className="input-group">
-                  <label>Fat (g)</label>
-                  <input
-                    type="text"
-                    inputMode="numeric"
-                    value={goals.fat === 0 ? '' : String(goals.fat)}
-                    onChange={(e) => {
-                      const val = e.target.value.replace(/\D/g, '');
-                      updateGoals('fat', parseInt(val) || 0);
-                    }}
-                    disabled={goals.mode === 'auto'}
-                  />
-                </div>
+                {shownNutrients(settings).map(({ key, label, unit }) => (
+                  <div key={key} className="input-group">
+                    <label>{key === 'calories' ? 'Daily Calories' : `${label} (${unit})`}</label>
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      value={goals[key] === 0 ? '' : String(goals[key])}
+                      onChange={(e) => {
+                        const val = e.target.value.replace(/\D/g, '');
+                        updateGoals(key, parseInt(val) || 0);
+                      }}
+                      disabled={goals.mode === 'auto'}
+                    />
+                  </div>
+                ))}
               </>
             )}
             {usesFitness && (
@@ -614,8 +365,6 @@ export default function Profile({ onClose }) {
                 style={{
                   fontSize: '22px',
                   fontWeight: 600,
-                  color: '#ede9e0',
-                  WebkitTextFillColor: '#ede9e0',
                   padding: '14px 16px',
                   textAlign: 'center',
                 }}
@@ -737,196 +486,8 @@ export default function Profile({ onClose }) {
           )}
         </div>
       )}
-      {section === 'customize' && (
-        <div className="section">
-          <div className="form-card">
-            <h3 className="card-title">Accent Color</h3>
-            <div
-              className="color-preview-strip"
-              style={{
-                background: settings.accentColor || '#e8734a',
-              }}
-            >
-              <span className="color-preview-label">Tap to pick custom color</span>
-              <input
-                type="color"
-                value={settings.accentColor || '#e8734a'}
-                onChange={(e) => handleAccentChange(e.target.value)}
-                className="color-preview-input"
-              />
-            </div>
-            <div className="hex-input-row">
-              <span className="hex-hash">#</span>
-              <input
-                type="text"
-                className="hex-input"
-                value={hexInput.toUpperCase()}
-                onChange={(e) =>
-                  setHexInput(e.target.value.replace(/[^0-9a-fA-F]/g, '').slice(0, 6))
-                }
-                onBlur={commitHexInput}
-                onKeyDown={(e) => e.key === 'Enter' && commitHexInput()}
-                placeholder="E8734A"
-                spellCheck={false}
-                autoCapitalize="none"
-                autoCorrect="off"
-              />
-            </div>
-            <span className="color-presets-label">Presets</span>
-            <div className="color-swatch-grid">
-              {ACCENT_PRESETS.map((color) => (
-                <button
-                  key={color}
-                  className={`color-swatch ${settings.accentColor === color ? 'active' : ''}`}
-                  style={{
-                    background: color,
-                  }}
-                  onClick={() => handleAccentChange(color)}
-                />
-              ))}
-            </div>
-          </div>
-          <div
-            className="form-card"
-            style={{
-              marginTop: 16,
-            }}
-          >
-            <h3 className="card-title">Profile Photo</h3>
-            <div className="pfp-section">
-              <div className="pfp-circle-wrap">
-                {profilePhoto ? (
-                  <img src={profilePhoto} className="pfp-circle" alt="Profile" />
-                ) : (
-                  <div className="pfp-circle pfp-placeholder" />
-                )}
-              </div>
-              <div className="pfp-actions">
-                <label className="pfp-btn pfp-btn-primary">
-                  {profilePhoto ? 'Change Photo' : 'Upload Photo'}
-                  <input
-                    type="file"
-                    accept="image/*"
-                    style={{
-                      display: 'none',
-                    }}
-                    onChange={handleProfilePhotoUpload}
-                  />
-                </label>
-                {profilePhoto && (
-                  <button className="pfp-btn" onClick={openCrop}>
-                    Crop
-                  </button>
-                )}
-                {profilePhoto && (
-                  <button
-                    className="pfp-btn pfp-btn-danger"
-                    onClick={() => {
-                      removeProfilePhoto();
-                      setProfilePhoto(null);
-                    }}
-                  >
-                    Remove
-                  </button>
-                )}
-              </div>
-            </div>
-          </div>
-          {showCrop &&
-            createPortal(
-              <div className="crop-overlay">
-                <div className="crop-area">
-                  <Cropper
-                    image={cropSrc}
-                    crop={crop}
-                    zoom={zoom}
-                    aspect={1}
-                    cropShape="round"
-                    showGrid={false}
-                    onCropChange={setCrop}
-                    onZoomChange={setZoom}
-                    onCropComplete={onCropComplete}
-                  />
-                </div>
-                <div className="crop-actions">
-                  <button className="btn-primary" onClick={saveCrop}>
-                    {'Crop & Save'}
-                  </button>
-                  <button
-                    className="btn-secondary"
-                    onClick={() => {
-                      setShowCrop(false);
-                      setCropSrc(null);
-                    }}
-                  >
-                    Cancel
-                  </button>
-                </div>
-              </div>,
-              document.body
-            )}
-          <div
-            className="form-card"
-            style={{
-              marginTop: 16,
-            }}
-          >
-            <h3 className="card-title">Data</h3>
-            <p className="data-card-hint">
-              Export saves everything — workouts, food logs, body stats, settings, and photos — to a
-              JSON file in your Downloads folder.
-            </p>
-            {(() => {
-              const { label, overdue } = getBackupStatus();
-              return (
-                <div className={`backup-status ${overdue ? 'overdue' : 'ok'}`}>
-                  <span className="backup-status-label">{label}</span>
-                  {overdue && (
-                    <span className="backup-status-hint">We recommend backing up once a month</span>
-                  )}
-                </div>
-              );
-            })()}
-            <button className="btn-primary" onClick={exportData}>
-              Export Data
-            </button>
-            <div className="data-divider" />
-            {pendingImport ? (
-              <div className="import-confirm-panel">
-                <p className="import-confirm-msg">
-                  This will overwrite <strong>all</strong> current data. This cannot be undone.
-                </p>
-                <div className="import-confirm-actions">
-                  <button className="btn-danger" onClick={confirmImport}>
-                    Confirm Import
-                  </button>
-                  <button className="btn-secondary" onClick={() => setPendingImport(null)}>
-                    Cancel
-                  </button>
-                </div>
-              </div>
-            ) : (
-              <label
-                className={`btn-secondary data-import-label${importStatus === 'loading' ? ' disabled' : ''}`}
-              >
-                {importStatus === 'loading' ? 'Importing…' : 'Import Data'}
-                <input
-                  type="file"
-                  accept=".json"
-                  style={{
-                    display: 'none',
-                  }}
-                  disabled={importStatus === 'loading'}
-                  onChange={(e) => {
-                    handleImportFile(e.target.files?.[0]);
-                    e.target.value = '';
-                  }}
-                />
-              </label>
-            )}
-          </div>
-        </div>
-      )}
+      {section === 'customize' && <CustomizeSettings />}
+      {section === 'data' && <DataSettings onImported={reloadFromStorage} />}
     </div>
   );
 }
