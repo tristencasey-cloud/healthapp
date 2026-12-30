@@ -145,3 +145,32 @@ export function TrophyIcon({ size = 24, color = 'currentColor' }) {
     </svg>
   );
 }
+
+export function GripIcon({ size = 20 }) {
+  return (
+    <svg width={size} height={size} viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+      {[5, 10, 15].map((y) =>
+        [7, 13].map((x) => <circle key={`${x}-${y}`} cx={x} cy={y} r="1.5" />)
+      )}
+    </svg>
+  );
+}
+
+export function ChevronIcon({ size = 18, className }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+      aria-hidden="true"
+    >
+      <polyline points="6,15 12,9 18,15" />
+    </svg>
+  );
+}

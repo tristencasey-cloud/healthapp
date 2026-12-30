@@ -50,7 +50,9 @@ export function availableCards(cards, settings) {
   return cards
     .filter(
       (card) =>
-        usesArea(settings, card.area) && (!card.section || showsSection(settings, card.section))
+        usesArea(settings, card.area) &&
+        (!card.section || showsSection(settings, card.section)) &&
+        (!card.needsMacros || shownNutrients(settings).length > 1)
     )
     .map((card) => (card.optionalIn === settings.focus ? { ...card, optional: true } : card));
 }

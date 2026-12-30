@@ -22,16 +22,30 @@ export function resolveLayout(saved, cards) {
   return { shown, hidden: cards.filter((card) => !visible.has(card.id)) };
 }
 
-// Keeps the entries for cards that aren't available right now (Diet cards while
-// the app is set to Fitness), so they're where you left them later.
-export function saveableLayout(saved, cards, shown) {
-  const available = new Set(cards.map((card) => card.id));
+// Cards that aren't available right now (Diet cards while the app is set to
+// Fitness) keep their place, so they're where you left them later. cards is
+// every card the page can have, available is the ones on offer, and shown is
+// [{ id, size }].
+export function saveableLayout(saved, cards, available, shown) {
+  const onOffer = new Set(available.map((card) => card.id));
   const visible = new Set(shown.map((entry) => entry.id));
+  const before =
+    saved?.cards ||
+    cards
+      .filter((card) => !card.optional && !card.optionalIn)
+      .map((card) => ({ id: card.id, size: card.size || 'full' }));
+
+  const queue = [...shown];
+  const merged = before.flatMap((entry) => {
+    if (!onOffer.has(entry.id)) return [entry];
+    return queue.length > 0 ? [queue.shift()] : [];
+  });
   return {
-    cards: [...shown, ...(saved?.cards || []).filter((entry) => !available.has(entry.id))],
+    cards: [...merged, ...queue],
     hidden: [
-      ...cards.filter((card) => !visible.has(card.id)).map((card) => card.id),
-      ...(saved?.hidden || []).filter((id) => !available.has(id)),
+      // Optional cards are hidden anyway unless they've been added
+      ...available.filter((card) => !visible.has(card.id) && !card.optional).map(({ id }) => id),
+      ...(saved?.hidden || []).filter((id) => !onOffer.has(id)),
     ],
   };
 }

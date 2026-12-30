@@ -12,6 +12,7 @@
   --accent: #e8734a;
   --accent-soft: rgba(232, 115, 74, 0.12);
   --accent-glow: rgba(232, 115, 74, 0.25);
+  --accent-text: #fff;
   --success: #6ec87a;
   --success-soft: rgba(110, 200, 122, 0.12);
   --protein: #c4a46e;
@@ -2976,8 +2977,177 @@ select {
   min-height: 34px;
 }
 
-.progress-page .page-title {
+.page-title-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
   margin-bottom: 18px;
+}
+
+.page-title-row .page-subtitle {
+  margin-bottom: 0;
+}
+
+.edit-toggle {
+  min-height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--border-light);
+  border-radius: 18px;
+  background: none;
+  color: var(--text-muted);
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.edit-toggle.active {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+/* ─── Layout Editor ─── */
+
+.layout-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  list-style: none;
+}
+
+.layout-row,
+.layout-add-row {
+  display: flex;
+  align-items: center;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-card);
+}
+
+.layout-row {
+  position: relative;
+  min-height: 56px;
+  padding-right: 6px;
+}
+
+.layout-row.dragging {
+  z-index: 2;
+  border-color: var(--accent);
+  background: var(--bg-hover);
+}
+
+.layout-grip {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  align-self: stretch;
+  width: 44px;
+  border: none;
+  background: none;
+  color: var(--text-muted);
+  cursor: grab;
+  touch-action: none;
+}
+
+.layout-title {
+  flex: 1;
+  min-width: 0;
+  color: var(--text);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.25;
+}
+
+.layout-size {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 6px;
+  border: none;
+  background: none;
+  color: var(--text-muted);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.layout-size.locked {
+  opacity: 0.55;
+}
+
+.size-icon {
+  position: relative;
+  width: 20px;
+  height: 14px;
+  border: 1.5px solid currentColor;
+  border-radius: 3px;
+}
+
+.size-icon::after {
+  position: absolute;
+  inset: 1.5px;
+  border-radius: 1px;
+  background: currentColor;
+  content: '';
+}
+
+.size-icon.half::after {
+  right: 50%;
+}
+
+.layout-arrows {
+  display: flex;
+}
+
+.layout-arrows button {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 44px;
+  border: none;
+  background: none;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.layout-arrows button:disabled {
+  opacity: 0.25;
+}
+
+.layout-arrows .down {
+  transform: rotate(180deg);
+}
+
+.layout-add {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 28px;
+}
+
+.layout-add-row {
+  justify-content: space-between;
+  min-height: 56px;
+  padding: 10px 16px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.layout-about {
+  display: block;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+
+.layout-plus {
+  color: var(--accent);
+  font-size: 24px;
+  line-height: 1;
+}
+
+.layout-reset {
+  margin-top: 24px;
 }
 
 .focus-picker {
@@ -3544,6 +3714,18 @@ select {
 
 .cell-open:active {
   background: var(--accent-soft);
+}
+
+.half-bar {
+  height: 8px;
+  overflow: hidden;
+  border-radius: 4px;
+  background: var(--bg-input);
+}
+
+.half-bar > div {
+  height: 100%;
+  border-radius: 4px;
 }
 
 .half-card {

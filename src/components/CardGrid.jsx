@@ -24,6 +24,9 @@ export default function CardGrid({ page, cards, cardProps }) {
   const { shown } = resolveLayout(settings.layouts[page], availableCards(cards, settings));
   const loners = findLoners(shown);
 
+  if (shown.length === 0) {
+    return <div className="empty-state">No cards here. Tap Edit to add some.</div>;
+  }
   return (
     <div className="card-grid">
       {shown.map(({ card: { id, title, opens, Component }, size }, i) => (

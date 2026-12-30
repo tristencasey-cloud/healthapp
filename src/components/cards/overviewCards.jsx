@@ -1,6 +1,7 @@
 import { useMemo } from 'react';
 import { CheckIcon } from '../icons';
 import Card from '../Card';
+import HalfCard from './HalfCard';
 import ProgressBar from '../ProgressBar';
 import Sparkline from '../charts/Sparkline';
 import WeekCard from '../WeekCard';
@@ -10,7 +11,14 @@ import { useSettings } from '../../settings';
 import { shownNutrients, usesArea } from '../../utils/features';
 import { daysAgo, formatDuration, getWeekStart, localDateStr } from '../../utils/helpers';
 import { foodStreak, isWorkout, weekSummary, workoutStreak } from '../../utils/stats';
-import { buildExerciseMap, exerciseKey, getLiftVolume, roundWeight } from '../../utils/workouts';
+import { compact } from '../../utils/format';
+import {
+  buildExerciseMap,
+  countSets,
+  exerciseKey,
+  getLiftVolume,
+  roundWeight,
+} from '../../utils/workouts';
 
 function Badge({ children }) {
   return (
@@ -23,11 +31,33 @@ function Badge({ children }) {
 const sumToday = (foods, key) =>
   foods.filter((f) => f.date === localDateStr()).reduce((sum, f) => sum + (f[key] || 0), 0);
 
-function CaloriesCard({ history, goals }) {
+// The bar at the bottom of a half card
+function HalfBar({ current, goal, color = 'var(--accent)' }) {
+  const percent = goal > 0 ? Math.min(100, (current / goal) * 100) : 0;
+  return (
+    <div className="half-bar">
+      <div style={{ width: `${percent}%`, background: color }} />
+    </div>
+  );
+}
+
+function CaloriesCard({ history, goals, size }) {
   const total = sumToday(history.foods, 'calories');
   const goal = goals.calories;
   const over = goal > 0 && total > goal;
   const met = !over && goal > 0 && total >= goal;
+  if (size === 'half') {
+    const left = Math.round(Math.abs(goal - total)).toLocaleString();
+    return (
+      <HalfCard
+        title="Calories"
+        value={Math.round(total).toLocaleString()}
+        note={goal > 0 ? `${left} ${over ? 'over' : 'left'}` : 'today'}
+      >
+        <HalfBar current={total} goal={goal} color={over ? 'var(--danger)' : undefined} />
+      </HalfCard>
+    );
+  }
   return (
     <section
       className={`card-hero calories-card ${met ? 'goal-met' : ''} ${over ? 'danger-state' : ''}`}
@@ -50,7 +80,6 @@ function MacrosCard({ history, goals }) {
     .filter(({ key }) => key !== 'calories')
     .map((n) => ({ ...n, total: sumToday(history.foods, n.key) }));
   const allMet = macros.every(({ key, total }) => goals[key] > 0 && total >= goals[key]);
-  if (macros.length === 0) return null;
   return (
     <Card title="Macros" className={allMet ? 'goal-met' : ''}>
       {macros.map(({ key, label, color, total }) => (
@@ -61,8 +90,15 @@ function MacrosCard({ history, goals }) {
   );
 }
 
-function WaterCard({ history, goals }) {
+function WaterCard({ history, goals, size }) {
   const oz = history.water.find((log) => log.date === localDateStr())?.oz || 0;
+  if (size === 'half') {
+    return (
+      <HalfCard title="Water" value={oz} unit="oz" note={`of ${goals.waterGoal} today`}>
+        <HalfBar current={oz} goal={goals.waterGoal} color="var(--water)" />
+      </HalfCard>
+    );
+  }
   return (
     <Card title="Water">
       <ProgressBar
@@ -78,7 +114,7 @@ function WaterCard({ history, goals }) {
   );
 }
 
-function ConsistencyCard({ history, goals }) {
+function ConsistencyCard({ history, goals, size }) {
   const streak = useMemo(() => workoutStreak(history.workouts), [history]);
   const weekStart = getWeekStart();
   const today = localDateStr();
@@ -87,6 +123,18 @@ function ConsistencyCard({ history, goals }) {
   const minutes = week.reduce((sum, log) => sum + (log.durationMinutes || 0), 0);
   const goal = goals.workoutsPerWeek;
   const met = goal > 0 && workouts >= goal;
+  if (size === 'half') {
+    return (
+      <HalfCard
+        title="Consistency"
+        value={streak}
+        unit="day streak"
+        note={`${workouts}${goal > 0 ? ` of ${goal}` : ''} workouts this week`}
+      >
+        <HalfBar current={workouts} goal={goal} />
+      </HalfCard>
+    );
+  }
   return (
     <Card title="Consistency" className={met ? 'goal-met' : ''}>
       <div className="consistency-row">
@@ -115,10 +163,23 @@ function ConsistencyCard({ history, goals }) {
   );
 }
 
-function LoggingCard({ history }) {
+function LoggingCard({ history, size }) {
   const streak = useMemo(() => foodStreak(history.foods), [history]);
   const weekStart = getWeekStart();
   const days = new Set(history.foods.filter((f) => f.date >= weekStart).map((f) => f.date)).size;
+  const daysSoFar = new Date().getDay() + 1;
+  if (size === 'half') {
+    return (
+      <HalfCard
+        title="Food logging"
+        value={streak}
+        unit="day streak"
+        note={`${days} of ${daysSoFar} days this week`}
+      >
+        <HalfBar current={days} goal={daysSoFar} />
+      </HalfCard>
+    );
+  }
   return (
     <Card title="Food logging">
       <div className="consistency-row">
@@ -131,7 +192,7 @@ function LoggingCard({ history }) {
           <div className="week-fraction">
             <span className="week-fraction-current">{days}</span>
             <span className="week-fraction-sep">/</span>
-            <span className="week-fraction-goal">{new Date().getDay() + 1}</span>
+            <span className="week-fraction-goal">{daysSoFar}</span>
           </div>
           <div className="display-sub">days this week</div>
         </div>
@@ -175,7 +236,7 @@ function calculateGains(logs, todayLifts, today) {
   });
 }
 
-function WorkoutCard({ history }) {
+function WorkoutCard({ history, size }) {
   const today = localDateStr();
   const log = history.workouts.find((entry) => entry.date === today);
   const lifts = log?.lifts || [];
@@ -186,6 +247,28 @@ function WorkoutCard({ history }) {
     [history, today]
   );
   const volume = lifts.reduce((sum, lift) => sum + getLiftVolume(lift), 0);
+
+  if (size === 'half') {
+    const trained = log && isWorkout(log);
+    const sets = lifts.reduce((sum, lift) => sum + countSets(lift), 0);
+    const minutes = log?.durationMinutes || cardio.reduce((sum, c) => sum + (c.duration || 0), 0);
+    return (
+      <HalfCard
+        title="Workout"
+        value={trained ? sets || minutes : log?.splitDay === 'Rest' ? 'Rest' : '–'}
+        unit={trained ? (sets ? 'sets' : 'min') : null}
+        note={
+          !trained
+            ? log?.splitDay === 'Rest'
+              ? 'Day off'
+              : 'Nothing logged yet'
+            : sets
+              ? `${compact(volume)} lbs total`
+              : cardio.map((c) => c.type).join(', ')
+        }
+      />
+    );
+  }
 
   return (
     <Card
@@ -263,7 +346,7 @@ function weightChange(entries, minDays, maxDays) {
   return past ? Math.round((latest.value - past.value) * 10) / 10 : null;
 }
 
-function WeightCard({ history }) {
+function WeightCard({ history, size }) {
   const today = localDateStr();
   const entries = history.bodyStats
     .filter((s) => s.weight && s.date <= today)
@@ -286,6 +369,22 @@ function WeightCard({ history }) {
     const d = new Date(recent[0].date + 'T12:00:00');
     d.setDate(d.getDate() - 1);
     recent = [{ date: localDateStr(d), value: start }, ...recent];
+  }
+
+  if (size === 'half') {
+    const [delta, label] = deltas[deltas.length - 1] || [];
+    return (
+      <HalfCard
+        title="Weight"
+        value={latest ?? start ?? '–'}
+        unit="lbs"
+        note={delta ? `${delta > 0 ? '+' : '−'}${Math.abs(delta)} ${label}` : 'No change yet'}
+      >
+        {recent.length > 1 && (
+          <Sparkline data={recent} width={150} height={50} color="var(--accent)" />
+        )}
+      </HalfCard>
+    );
   }
 
   return (
@@ -313,25 +412,78 @@ function WeightCard({ history }) {
   );
 }
 
+// Titles that would be mixed up with each other or with a card already here
+const OVERVIEW_TITLES = {
+  'fitness-trophies': 'Fitness trophies',
+  'diet-trophies': 'Diet trophies',
+  'water-history': 'Water history',
+};
+
 // Progress cards that also make sense here. They start out under "Add cards".
 const extras = [...FITNESS_CARDS, ...DIET_CARDS]
   .filter(({ id }) => !['exercises', 'body-weight'].includes(id))
-  .map((card) => ({ ...card, optional: true }));
+  .map((card) => ({ ...card, optional: true, title: OVERVIEW_TITLES[card.id] || card.title }));
 
 export const OVERVIEW_CARDS = [
-  { id: 'calories', title: 'Calories', area: 'diet', Component: CaloriesCard },
-  { id: 'macros', title: 'Macros', area: 'diet', Component: MacrosCard },
-  { id: 'water', title: 'Water', area: 'diet', section: 'water', Component: WaterCard },
-  { id: 'consistency', title: 'Consistency', area: 'fitness', Component: ConsistencyCard },
+  {
+    id: 'calories',
+    title: 'Calories',
+    about: 'Eaten today against your goal',
+    area: 'diet',
+    Component: CaloriesCard,
+  },
+  {
+    id: 'macros',
+    title: 'Macros',
+    about: 'Protein, carbs and fat today',
+    needsMacros: true,
+    area: 'diet',
+    Component: MacrosCard,
+  },
+  {
+    id: 'water',
+    title: 'Water',
+    about: 'Today against your goal',
+    area: 'diet',
+    section: 'water',
+    Component: WaterCard,
+  },
+  {
+    id: 'consistency',
+    title: 'Consistency',
+    about: 'Workout streak and this week',
+    area: 'fitness',
+    Component: ConsistencyCard,
+  },
   {
     id: 'logging',
     title: 'Food logging',
+    about: 'Days in a row with food logged',
     area: 'diet',
     optionalIn: 'both',
     Component: LoggingCard,
   },
-  { id: 'week', title: 'Last 7 days', area: 'any', Component: LastWeekCard },
-  { id: 'workout', title: "Today's workout", area: 'fitness', Component: WorkoutCard },
-  { id: 'weight', title: 'Weight', area: 'any', Component: WeightCard },
+  {
+    id: 'week',
+    title: 'Last 7 days',
+    about: 'Averages next to the week before',
+    fullOnly: true,
+    area: 'any',
+    Component: LastWeekCard,
+  },
+  {
+    id: 'workout',
+    title: "Today's workout",
+    about: 'What you trained today',
+    area: 'fitness',
+    Component: WorkoutCard,
+  },
+  {
+    id: 'weight',
+    title: 'Weight',
+    about: 'Latest weigh-in and 30 days',
+    area: 'any',
+    Component: WeightCard,
+  },
   ...extras,
 ];
