@@ -4,13 +4,14 @@ import Card from '../Card';
 import HalfCard from './HalfCard';
 import ProgressBar from '../ProgressBar';
 import Sparkline from '../charts/Sparkline';
+import LogWeight from '../LogWeight';
 import WeekCard from '../WeekCard';
 import { DIET_CARDS, FITNESS_CARDS } from './progressCards';
 import { getProfile } from '../../storage';
 import { useSettings } from '../../settings';
 import { shownNutrients, usesArea } from '../../utils/features';
 import { daysAgo, formatDuration, getWeekStart, localDateStr } from '../../utils/helpers';
-import { foodStreak, isWorkout, weekSummary, workoutStreak } from '../../utils/stats';
+import { foodStreak, hitGoal, isWorkout, weekSummary, workoutStreak } from '../../utils/stats';
 import { compact } from '../../utils/format';
 import {
   buildExerciseMap,
@@ -44,15 +45,15 @@ function HalfBar({ current, goal, color = 'var(--accent)' }) {
 function CaloriesCard({ history, goals, size }) {
   const total = sumToday(history.foods, 'calories');
   const goal = goals.calories;
-  const over = goal > 0 && total > goal;
-  const met = !over && goal > 0 && total >= goal;
+  const met = hitGoal('calories', total, goal);
+  const over = goal > 0 && total > goal && !met;
+  const left = `${Math.round(Math.abs(goal - total)).toLocaleString()} ${total > goal ? 'over' : 'left'}`;
   if (size === 'half') {
-    const left = Math.round(Math.abs(goal - total)).toLocaleString();
     return (
       <HalfCard
         title="Calories"
         value={Math.round(total).toLocaleString()}
-        note={goal > 0 ? `${left} ${over ? 'over' : 'left'}` : 'today'}
+        note={goal > 0 ? left : 'today'}
       >
         <HalfBar current={total} goal={goal} color={over ? 'var(--danger)' : undefined} />
       </HalfCard>
@@ -64,12 +65,15 @@ function CaloriesCard({ history, goals, size }) {
     >
       <h2 className="card-label">Calories</h2>
       <div className="display-number">{Math.round(total).toLocaleString()}</div>
-      <div className="display-sub">of {goal.toLocaleString()} cal goal</div>
+      <div className="display-sub">
+        {goal > 0
+          ? `${left} ${total > goal ? 'your goal of' : 'of'} ${goal.toLocaleString()} cal`
+          : 'cal today'}
+      </div>
       <div className="hide-progress-label">
         <ProgressBar label="" current={total} goal={goal} unit="cal" color="var(--accent)" />
       </div>
-      {met && <Badge>Goal hit</Badge>}
-      {over && <div className="danger-badge">Over by {Math.round(total - goal)} cal</div>}
+      {met && <Badge>On target</Badge>}
     </section>
   );
 }
@@ -79,11 +83,18 @@ function MacrosCard({ history, goals }) {
   const macros = shownNutrients(settings)
     .filter(({ key }) => key !== 'calories')
     .map((n) => ({ ...n, total: sumToday(history.foods, n.key) }));
-  const allMet = macros.every(({ key, total }) => goals[key] > 0 && total >= goals[key]);
+  const allMet = macros.every(({ key, total }) => hitGoal(key, total, goals[key]));
   return (
     <Card title="Macros" className={allMet ? 'goal-met' : ''}>
       {macros.map(({ key, label, color, total }) => (
-        <ProgressBar key={key} label={label} current={total} goal={goals[key]} color={color} />
+        <ProgressBar
+          key={key}
+          label={label}
+          current={total}
+          goal={goals[key]}
+          color={color}
+          clampAtGoal={key === 'protein'}
+        />
       ))}
       {allMet && <Badge>{macros.length > 1 ? 'All macros hit' : 'Goal hit'}</Badge>}
     </Card>
@@ -154,7 +165,14 @@ function ConsistencyCard({ history, goals, size }) {
       </div>
       {goal > 0 && (
         <div className="hide-progress-label">
-          <ProgressBar label="" current={workouts} goal={goal} unit="" color="var(--accent)" />
+          <ProgressBar
+            label=""
+            current={workouts}
+            goal={goal}
+            unit=""
+            color="var(--accent)"
+            clampAtGoal
+          />
         </div>
       )}
       {minutes > 0 && <p className="week-total-time">{formatDuration(minutes)} training</p>}
@@ -247,10 +265,10 @@ function WorkoutCard({ history, size }) {
     [history, today]
   );
   const volume = lifts.reduce((sum, lift) => sum + getLiftVolume(lift), 0);
+  const sets = lifts.reduce((sum, lift) => sum + countSets(lift), 0);
 
   if (size === 'half') {
     const trained = log && isWorkout(log);
-    const sets = lifts.reduce((sum, lift) => sum + countSets(lift), 0);
     const minutes = log?.durationMinutes || cardio.reduce((sum, c) => sum + (c.duration || 0), 0);
     return (
       <HalfCard
@@ -263,7 +281,9 @@ function WorkoutCard({ history, size }) {
               ? 'Day off'
               : 'Nothing logged yet'
             : sets
-              ? `${compact(volume)} lbs total`
+              ? volume > 0
+                ? `${compact(volume)} lbs lifted`
+                : 'today'
               : cardio.map((c) => c.type).join(', ')
         }
       />
@@ -286,8 +306,14 @@ function WorkoutCard({ history, size }) {
             <div className="workout-stats-row">
               {lifts.length > 0 && (
                 <div className="workout-stat">
-                  <div className="display-number accent">{Math.round(volume).toLocaleString()}</div>
-                  <div className="display-sub">lbs volume</div>
+                  <div className="display-number accent">{sets}</div>
+                  <div className="display-sub">{sets === 1 ? 'set' : 'sets'}</div>
+                </div>
+              )}
+              {volume > 0 && (
+                <div className="workout-stat">
+                  <div className="display-number accent">{compact(volume)}</div>
+                  <div className="display-sub">lbs lifted</div>
                 </div>
               )}
               {log.durationMinutes && (
@@ -346,7 +372,7 @@ function weightChange(entries, minDays, maxDays) {
   return past ? Math.round((latest.value - past.value) * 10) / 10 : null;
 }
 
-function WeightCard({ history, size }) {
+function WeightCard({ history, size, onSaved }) {
   const today = localDateStr();
   const entries = history.bodyStats
     .filter((s) => s.weight && s.date <= today)
@@ -407,7 +433,10 @@ function WeightCard({ history, size }) {
           )}
         </>
       )}
-      <Sparkline data={recent} width={300} height={70} color="var(--accent)" />
+      {recent.length > 1 && (
+        <Sparkline data={recent} width={300} height={70} color="var(--accent)" />
+      )}
+      <LogWeight loggedToday={entries[entries.length - 1]?.date === today} onSaved={onSaved} />
     </Card>
   );
 }
@@ -481,8 +510,9 @@ export const OVERVIEW_CARDS = [
   {
     id: 'weight',
     title: 'Weight',
-    about: 'Latest weigh-in and 30 days',
+    about: 'Log your weight and see 30 days',
     area: 'any',
+    opens: { type: 'settings', section: 'body' },
     Component: WeightCard,
   },
   ...extras,

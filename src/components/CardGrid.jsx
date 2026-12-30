@@ -18,7 +18,8 @@ function findLoners(shown) {
 }
 
 // The cards on Overview or Progress, in the order and sizes the user picked.
-// Everything in cardProps is passed on to every card.
+// Everything in cardProps is passed on to every card. opens is true when a half card
+// has a full version to open, or the page to open instead.
 export default function CardGrid({ page, cards, cardProps }) {
   const { settings } = useSettings();
   const { shown } = resolveLayout(settings.layouts[page], availableCards(cards, settings));
@@ -41,7 +42,11 @@ export default function CardGrid({ page, cards, cardProps }) {
             <button
               className="cell-open"
               aria-label={`Open ${title}`}
-              onClick={() => cardProps.onOpen({ type: 'card', id, range: cardProps.range })}
+              onClick={() =>
+                cardProps.onOpen(
+                  opens === true ? { type: 'card', id, range: cardProps.range } : opens
+                )
+              }
             />
           )}
         </div>

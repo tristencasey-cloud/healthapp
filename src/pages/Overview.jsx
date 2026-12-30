@@ -8,7 +8,8 @@ import { useHistory } from '../useHistory';
 import { formatDate, localDateStr } from '../utils/helpers';
 
 export default function Overview({ onOpen, onGoToTab }) {
-  const history = useHistory();
+  const [saves, setSaves] = useState(0);
+  const history = useHistory(saves);
   const [editing, setEditing] = useState(false);
   return (
     <div className="page overview-page">
@@ -23,7 +24,14 @@ export default function Overview({ onOpen, onGoToTab }) {
         <CardGrid
           page="overview"
           cards={OVERVIEW_CARDS}
-          cardProps={{ history, goals: getGoals(), range: '4w', onOpen, onGoToTab }}
+          cardProps={{
+            history,
+            goals: getGoals(),
+            range: '4w',
+            onOpen,
+            onGoToTab,
+            onSaved: () => setSaves(saves + 1),
+          }}
         />
       )}
     </div>

@@ -4,6 +4,7 @@ import { useSettings } from '../../settings';
 import { NEEDED, expectedChange, realBurn, weighIns, weightTrend } from '../../utils/energy';
 import { shownNutrients } from '../../utils/features';
 import { plural, short, whole } from '../../utils/format';
+import { currentProfile } from '../../utils/goals';
 import { formatDateFull, localDateStr } from '../../utils/helpers';
 import { groupByBin, makeBins, rangeLabel, rangeStart } from '../../utils/ranges';
 import { averageOf, dailyTotals, macroLine, onCalorieTarget, topFoods } from '../../utils/stats';
@@ -185,13 +186,16 @@ const WeightKey = () => (
   </div>
 );
 
-const NoWeight = ({ range }) => (
-  <p className="chart-empty">
-    No weigh-ins in the {rangeLabel(range)}. Add them in Settings, under Body.
-  </p>
+const NoWeight = ({ range, onOpen }) => (
+  <>
+    <p className="chart-empty">No weigh-ins in the {rangeLabel(range)}.</p>
+    <button className="card-link" onClick={() => onOpen({ type: 'settings', section: 'body' })}>
+      Log your weight ›
+    </button>
+  </>
 );
 
-export function BodyWeightCard({ history, range, size }) {
+export function BodyWeightCard({ history, range, size, onOpen }) {
   const { points, trend } = useWeight(history, range);
   const [selected, setSelected] = useState(null);
   const now = trend[trend.length - 1];
@@ -213,7 +217,7 @@ export function BodyWeightCard({ history, range, size }) {
   return (
     <Card title="Body weight">
       {!now ? (
-        <NoWeight range={range} />
+        <NoWeight range={range} onOpen={onOpen} />
       ) : (
         <>
           <Readout
@@ -241,7 +245,7 @@ export function BodyWeightCard({ history, range, size }) {
   );
 }
 
-export function WeightCaloriesCard({ history, goals, range, size }) {
+export function WeightCaloriesCard({ history, goals, range, size, onOpen }) {
   const totals = useMemo(() => dailyTotals(history.foods), [history]);
   const { from, points, trend } = useWeight(history, range);
   const [selected, setSelected] = useState(null);
@@ -265,7 +269,7 @@ export function WeightCaloriesCard({ history, goals, range, size }) {
   return (
     <Card title="Weight and calories">
       {!now ? (
-        <NoWeight range={range} />
+        <NoWeight range={range} onOpen={onOpen} />
       ) : (
         <>
           <div className="readout-pair">
@@ -356,7 +360,7 @@ export function BurnCard({ history, goals, size }) {
   }
 
   const { burn, margin, intake, perWeek } = result;
-  const estimate = calculateTDEE(getProfile());
+  const estimate = calculateTDEE(currentProfile(getProfile(), history.bodyStats));
   const expected = expectedChange(goals.calories, burn);
   return (
     <Card title="Your real burn">

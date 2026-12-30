@@ -36,7 +36,7 @@ export default function MuscleEditor({ exercise }) {
           {main.length > 0 ? (
             <>
               <strong>{names(main)}</strong>
-              {helpers.length > 0 && ` with help from ${names(helpers).toLowerCase()}`}
+              {helpers.length > 0 && `, helped by ${names(helpers).toLowerCase()}`}
             </>
           ) : (
             'Pick the muscles this works, so it counts on the body map.'

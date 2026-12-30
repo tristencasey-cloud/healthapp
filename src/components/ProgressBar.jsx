@@ -1,3 +1,5 @@
+// Turns red once it's more than 10% past the goal. clampAtGoal is for goals where
+// more is fine, like protein, water and workouts.
 export default function ProgressBar({
   label,
   current,
@@ -7,7 +9,7 @@ export default function ProgressBar({
   clampAtGoal = false,
 }) {
   const pct = goal > 0 ? Math.min((current / goal) * 100, 100) : 0;
-  const over = clampAtGoal ? false : current > goal;
+  const over = !clampAtGoal && goal > 0 && current > goal * 1.1;
   const complete = !over && goal > 0 && current >= goal;
   const fill = over ? 'var(--danger)' : color;
   return (

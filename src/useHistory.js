@@ -4,8 +4,8 @@ import { useSettings } from './settings';
 import { buildExercises } from './utils/strength';
 
 // Everything that's been logged, for the pages that look back over it.
-// Null until it has loaded.
-export function useHistory() {
+// Null until it has loaded. Pass a different version to load it again.
+export function useHistory(version = 0) {
   const [history, setHistory] = useState(null);
 
   useEffect(() => {
@@ -18,7 +18,7 @@ export function useHistory() {
     return () => {
       stale = true;
     };
-  }, []);
+  }, [version]);
 
   return history;
 }

@@ -34,13 +34,14 @@ healthapp/
 │   │   ├── BottomNav.jsx     # Three or four tabs
 │   │   ├── Card.jsx          # Frame every card shares
 │   │   ├── CardGrid.jsx      # Lays out a page's cards from the saved layout
+│   │   ├── LogWeight.jsx     # Today's weigh-in, on the Overview weight card
 │   │   ├── LayoutEditor.jsx  # Edit mode: reorder, resize, add, remove, reset
 │   │   ├── MuscleEditor.jsx  # Fix which muscles an exercise trains
 │   │   ├── PasteMeal.jsx     # Paste, review and log a meal estimate copied from Claude
 │   │   ├── ProgressBar.jsx   # Progress bar; clampAtGoal stops it turning red past the goal
 │   │   ├── SaveMeal.jsx      # Pick foods from the day's log and save them as a meal
 │   │   ├── StrengthChart.jsx # One-rep max over time with PRs marked
-│   │   ├── Toast.jsx         # showToast(message, type) + ToastContainer
+│   │   ├── Toast.jsx         # showToast(message, type), showUndo(message, onUndo) + ToastContainer
 │   │   └── WeekCard.jsx      # Last 7 days summary on Overview
 │   ├── pages/
 │   │   ├── Overview.jsx      # Today, as a card grid
@@ -57,6 +58,7 @@ healthapp/
 │   │   ├── backup.js         # Parses backup files and repairs broken v0.9.0-0.9.3 ones
 │   │   ├── changelog.js      # Release notes; the first entry sets the app version
 │   │   ├── energy.js         # Weight trend and real calorie burn
+│   │   ├── goals.js          # Auto goals from the profile and latest weigh-ins
 │   │   ├── features.js       # What's turned on: focus, tabs, sections, nutrients, cards
 │   │   ├── format.js         # Number and relative date text
 │   │   ├── helpers.js        # Dates, durations, image compression
@@ -297,6 +299,12 @@ Two tabs: **Lifts** and **Cardio**. Charts and history live on the Progress page
 - "Edit Sets" opens a modal (portal to `document.body`) for per-set reps/weight, warmup sets, add/remove. "Done" saves, tapping outside discards
 - Warmup sets don't count toward max weight, PRs or volume
 
+### Adding and Removing
+- A blank weight means bodyweight (saved as 0), unless that exercise had weight last time
+- The form says which muscles the name matches. A logged lift's name opens its exercise page
+- Removing a lift, cardio, template or food offers Undo, which goes away when the page does
+- Show sets with `describeSets()`: "135 lbs × 8, 8, 6"
+
 ### Exercise Names
 - Compare with `exerciseKey(name)` (trimmed, lowercase). New lifts reuse the existing spelling
 
@@ -337,12 +345,16 @@ Two tabs: **Lifts** and **Cardio**. Charts and history live on the Progress page
 - Averages skip days with no food logged. The Consistency card is separate and counts the calendar week from Sunday
 - Tapping the card opens Progress. Goal lines there are the current goal, since old goals aren't stored
 
+### Goal Colors
+- `hitGoal(key, total, goal)` in `stats.js`: within 10%, or anything over for protein. Bars turn red past 10% over, never for protein, water or workouts (`clampAtGoal`)
+
 ### Weight Trend
 - Shows the latest weigh-in no matter how old; the chart covers the last 30 days
 
 ## Profile Page (`src/pages/Profile.jsx`)
 
 ### Goals Section
+- Auto mode uses the latest weight trend, or the starting weight before any weigh-ins (`utils/goals.js`). Call `refreshAutoGoals()` after a weigh-in changes
 - Auto mode follows the profile: TDEE, minus 500 for "Lose Weight" or plus 300 for "Gain Weight" (`calculateAutoGoals`)
 - Hidden macros don't show here
 - All goal number inputs (calories, protein, carbs, fat, workoutsPerWeek) use `type="text" inputMode="numeric"` — iOS zero-deletion safe

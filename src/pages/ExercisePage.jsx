@@ -10,6 +10,7 @@ import { useSettings } from '../settings';
 import { useExercises, useHistory } from '../useHistory';
 import { short, whole } from '../utils/format';
 import { daysAgo, formatDate, formatDateFull } from '../utils/helpers';
+import { describeSets } from '../utils/workouts';
 import { RANGES, dayNumber, rangeLabel, rangeStart } from '../utils/ranges';
 import { findRecords, projectGoal, repBests } from '../utils/strength';
 
@@ -20,7 +21,10 @@ export default function ExercisePage({ exercise: key, onClose }) {
 
   return (
     <div className="page">
-      <PageHeader title={exercise?.name || ''} onClose={onClose} />
+      <PageHeader title={exercise?.name || (history ? 'Exercise' : '')} onClose={onClose} />
+      {history && !exercise && (
+        <p className="chart-empty">Log a working set with at least one rep to see this page.</p>
+      )}
       {exercise && (
         <>
           <MuscleEditor exercise={exercise} />
@@ -154,12 +158,7 @@ function Sessions({ exercise }) {
             {formatDateFull(date)}
             {records.includes(date) && <span className="pr-tag">PR</span>}
           </span>
-          <span className="session-sets">
-            {sets
-              .map(({ reps, weight }) => (weight > 0 ? `${short(weight)}×${reps}` : `${reps}`))
-              .join(', ')}
-            {!exercise.weighted && ' reps'}
-          </span>
+          <span className="session-sets">{describeSets(sets)}</span>
         </div>
       ))}
       {sessions.length > FIRST_SHOWN && (

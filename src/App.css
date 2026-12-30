@@ -2423,19 +2423,6 @@ select {
   box-shadow: 0 0 20px color-mix(in srgb, var(--danger) 8%, transparent);
 }
 
-.danger-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  background: color-mix(in srgb, var(--danger) 12%, transparent);
-  color: var(--danger);
-  font-size: 12px;
-  font-weight: 700;
-  padding: 4px 10px;
-  border-radius: 12px;
-  margin-top: 8px;
-}
-
 /* Hide ProgressBar header when card owns the number display */
 .hide-progress-label .progress-bar-header {
   display: none;
@@ -4221,4 +4208,69 @@ select {
 
 .switch.on::after {
   transform: translateX(20px);
+}
+
+.form-hint {
+  margin: 0 0 12px;
+  font-size: 13px;
+  line-height: 1.4;
+  color: var(--text-muted);
+}
+
+button.lift-log-name {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--text);
+  font-family: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.lift-log-chevron {
+  color: var(--text-dim);
+}
+.lift-log-muscles {
+  display: block;
+  margin-top: 4px;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.35;
+  color: var(--text-muted);
+}
+.lift-log-muscles.unknown {
+  color: var(--accent-ink);
+}
+
+.log-weight {
+  display: flex;
+  gap: 10px;
+  margin-top: 14px;
+}
+.log-weight input {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+.log-weight .btn-primary {
+  width: auto;
+  padding: 0 22px;
+}
+
+.toast.has-action {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 4px 6px 4px 18px;
+  animation:
+    toastIn 0.3s ease,
+    toastOut 0.3s ease 4.6s forwards;
+}
+.toast button {
+  padding: 8px 12px;
+  border: none;
+  background: none;
+  color: var(--accent-ink);
+  font: inherit;
+  cursor: pointer;
+  pointer-events: auto;
 }

@@ -22,6 +22,21 @@ export function countSets(lift) {
   return lift.setData.filter((set) => !set.isWarmup).length;
 }
 
+// "135 lbs × 8, 8, 6 · 145 lbs × 5", or "12, 10, 8 reps" with no weight
+export function describeSets(sets) {
+  const runs = [];
+  sets.forEach(({ reps, weight }) => {
+    const last = runs[runs.length - 1];
+    if (last && last.weight === (weight || 0)) last.reps.push(reps || 0);
+    else runs.push({ weight: weight || 0, reps: [reps || 0] });
+  });
+  return runs
+    .map(({ weight, reps }) =>
+      weight > 0 ? `${weight} lbs × ${reps.join(', ')}` : `${reps.join(', ')} reps`
+    )
+    .join(' · ');
+}
+
 // iOS autocomplete likes to add a trailing space, and capitalization drifts
 // between sessions. Compare on this key so "bench press " and "Bench Press" match.
 export function exerciseKey(name) {

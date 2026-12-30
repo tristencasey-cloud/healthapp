@@ -65,10 +65,13 @@ export function macroLine(day, { hiddenNutrients }) {
   return macros.length > 0 ? `${calories} · ${macros.join(' ')}` : calories;
 }
 
-// Within 10% of the calorie goal, over or under
-export function onCalorieTarget(day, goals) {
-  return goals.calories > 0 && Math.abs(day.calories - goals.calories) <= goals.calories * 0.1;
+// Within 10% of the goal, over or under. More protein than the goal always counts.
+export function hitGoal(key, total, goal) {
+  if (!(goal > 0)) return false;
+  return key === 'protein' ? total >= goal : Math.abs(total - goal) <= goal * 0.1;
 }
+
+export const onCalorieTarget = (day, goals) => hitGoal('calories', day.calories, goals.calories);
 
 // "Egg, Whole (2 × 1 large)" and "Egg, Whole (50g)" are the same food
 const foodName = (name) => name.replace(/\s*\([^()]*\)\s*$/, '').trim() || name;

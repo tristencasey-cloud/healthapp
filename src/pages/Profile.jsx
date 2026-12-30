@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { showToast } from '../components/Toast';
 import Sparkline from '../components/charts/Sparkline';
-import { getAllBodyStats, saveBodyStat, deleteBodyStat } from '../db';
+import { saveBodyStat, saveWeight, deleteBodyStat } from '../db';
 import { getProfile, getGoals, saveProfile, saveGoals } from '../storage';
 import { useSettings } from '../settings';
 import CustomizeSettings from '../components/settings/CustomizeSettings';
@@ -9,7 +9,8 @@ import DataSettings from '../components/settings/DataSettings';
 import ProfilePhoto from '../components/settings/ProfilePhoto';
 import { shownNutrients, usesArea } from '../utils/features';
 import { localDateStr, compressImage, formatDate } from '../utils/helpers';
-import { calculateTDEE, calculateAutoGoals } from '../utils/tdee';
+import { currentProfile, refreshAutoGoals, withAutoGoals } from '../utils/goals';
+import { calculateTDEE } from '../utils/tdee';
 import { SPLITS } from '../utils/splits';
 
 const SECTIONS = [
@@ -20,26 +21,17 @@ const SECTIONS = [
   { key: 'data', label: 'Data' },
 ];
 
-// In auto mode the goals track the profile, so recalculate on every change
-function withAutoGoals(profile, goals) {
-  const auto = calculateAutoGoals(profile, goals.weightGoal);
-  return auto ? { ...goals, ...auto } : goals;
-}
-
-export default function Profile({ onClose }) {
+export default function Profile({ section: firstSection = 'profile', onClose }) {
   const [profile, setProfile] = useState(getProfile());
-  const [goals, setGoals] = useState(() => {
-    const saved = getGoals();
-    return saved.mode === 'auto' ? withAutoGoals(getProfile(), saved) : saved;
-  });
+  const [goals, setGoals] = useState(getGoals());
+  const [bodyStats, setBodyStats] = useState([]);
   const { settings, updateSettings, reloadSettings } = useSettings();
-  const tdee = calculateTDEE(profile);
+  const tdee = calculateTDEE(currentProfile(profile, bodyStats));
   const usesDiet = usesArea(settings, 'diet');
   const usesFitness = usesArea(settings, 'fitness');
-  const [section, setSection] = useState('profile');
+  const [section, setSection] = useState(firstSection);
   const [bodyWeight, setBodyWeight] = useState('');
   const [logDate, setLogDate] = useState(localDateStr());
-  const [bodyStats, setBodyStats] = useState([]);
   const [photos, setPhotos] = useState([]);
   const [photoViewer, setPhotoViewer] = useState(null);
   const [showAllWeights, setShowAllWeights] = useState(false);
@@ -54,13 +46,12 @@ export default function Profile({ onClose }) {
   }
 
   useEffect(() => {
-    if (goals.mode === 'auto') saveGoals(goals);
     loadBodyStats();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- only on open
   }, []);
 
   async function loadBodyStats() {
-    const all = await getAllBodyStats();
+    const all = await refreshAutoGoals();
+    setGoals(getGoals());
     setBodyStats(all);
     const withPhotos = all.filter((s) => s.photo);
     setPhotos(withPhotos);
@@ -71,7 +62,7 @@ export default function Profile({ onClose }) {
     setProfile(updated);
     saveProfile(updated);
     if (goals.mode === 'auto') {
-      const nextGoals = withAutoGoals(updated, goals);
+      const nextGoals = withAutoGoals(updated, goals, bodyStats);
       setGoals(nextGoals);
       saveGoals(nextGoals);
     }
@@ -79,14 +70,15 @@ export default function Profile({ onClose }) {
 
   function updateGoals(key, value) {
     let updated = { ...goals, [key]: value };
-    if (key === 'weightGoal' && goals.mode === 'auto') updated = withAutoGoals(profile, updated);
+    if (key === 'weightGoal' && goals.mode === 'auto')
+      updated = withAutoGoals(profile, updated, bodyStats);
     setGoals(updated);
     saveGoals(updated);
   }
 
   function applyAutoGoals() {
     if (!tdee) return;
-    const updated = withAutoGoals(profile, { ...goals, mode: 'auto' });
+    const updated = withAutoGoals(profile, { ...goals, mode: 'auto' }, bodyStats);
     setGoals(updated);
     saveGoals(updated);
     flashSaved();
@@ -104,8 +96,7 @@ export default function Profile({ onClose }) {
   async function logBodyWeight() {
     const weight = parseFloat(bodyWeight);
     if (!(weight > 0) || !logDate) return;
-    const existing = bodyStats.find((s) => s.date === logDate) || { date: logDate };
-    await saveBodyStat({ ...existing, weight });
+    await saveWeight(logDate, weight);
     setBodyWeight('');
     setLogDate(localDateStr());
     await loadBodyStats();
@@ -250,8 +241,8 @@ export default function Profile({ onClose }) {
             )}
             {usesDiet && tdee && (
               <div className="tdee-result">
-                <span>Estimated TDEE</span>
-                <strong>{tdee} cal/day</strong>
+                <span>You burn about</span>
+                <strong>{tdee} cal a day</strong>
               </div>
             )}
           </div>
@@ -269,7 +260,7 @@ export default function Profile({ onClose }) {
                     onClick={applyAutoGoals}
                     disabled={!tdee}
                   >
-                    Auto (TDEE)
+                    Auto
                   </button>
                   <button
                     className={`tab-btn ${goals.mode === 'manual' ? 'active' : ''}`}
@@ -278,6 +269,12 @@ export default function Profile({ onClose }) {
                     Manual
                   </button>
                 </div>
+                {!tdee && (
+                  <p className="form-hint">
+                    Fill in your age, height and weight on the Profile tab and Auto can work these
+                    out for you.
+                  </p>
+                )}
                 {goals.mode === 'auto' && (
                   <p
                     className="text-muted"
@@ -289,7 +286,7 @@ export default function Profile({ onClose }) {
                       lose: `Set to 500 cal under your ${tdee ?? ''} maintenance to lose weight.`,
                       gain: `Set to 300 cal over your ${tdee ?? ''} maintenance to gain weight.`,
                     }[goals.weightGoal] || 'Set to your maintenance calories.'}{' '}
-                    Updates when you change your profile.
+                    Keeps up with your profile and weigh-ins.
                   </p>
                 )}
                 {shownNutrients(settings).map(({ key, label, unit }) => (

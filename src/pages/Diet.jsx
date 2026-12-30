@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { CheckIcon } from '../components/icons';
-import { showToast } from '../components/Toast';
+import { clearUndo, showToast, showUndo } from '../components/Toast';
 import ProgressBar from '../components/ProgressBar';
 import PasteMeal from '../components/PasteMeal';
 import SaveMeal from '../components/SaveMeal';
@@ -86,6 +86,8 @@ export default function Diet() {
   const dateRef = useRef(date);
   const searchIdRef = useRef(0);
   const loggingMealRef = useRef(false);
+
+  useEffect(() => clearUndo, []);
 
   useEffect(() => {
     dateRef.current = date;
@@ -387,9 +389,15 @@ export default function Diet() {
   }
 
   async function removeFood(id) {
+    const food = foods.find((f) => f.id === id);
     await deleteFoodLog(id);
     await loadFoods(date);
     await loadRecentFoods();
+    showUndo(`Removed ${food.name}`, async () => {
+      await updateFoodLog(food);
+      await loadFoods(food.date);
+      await loadRecentFoods();
+    });
     if (editingFoodId === id) {
       setEditingFoodId(null);
     }
@@ -595,13 +603,16 @@ export default function Diet() {
       {view === 'search' && (
         <div className="section">
           {recentFoods.length > 0 && !selectedFood && (
-            <div className="recent-foods">
-              {recentFoods.map((f, i) => (
-                <button key={i} className="recent-food-chip" onClick={() => logRecentFood(f)}>
-                  {f.name}
-                </button>
-              ))}
-            </div>
+            <>
+              <span className="card-label">Recent, tap to log again</span>
+              <div className="recent-foods">
+                {recentFoods.map((f, i) => (
+                  <button key={i} className="recent-food-chip" onClick={() => logRecentFood(f)}>
+                    {f.name}
+                  </button>
+                ))}
+              </div>
+            </>
           )}
           <div className="search-bar">
             <input

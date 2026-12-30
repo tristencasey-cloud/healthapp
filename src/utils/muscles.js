@@ -30,6 +30,15 @@ export const GROUPS = [
 
 const BY_KEY = Object.fromEntries(MUSCLES.map((m) => [m.key, m]));
 export const muscleLabel = (key) => BY_KEY[key].label;
+const namesOf = (keys) =>
+  keys.map((key, i) => (i ? muscleLabel(key).toLowerCase() : muscleLabel(key)));
+
+// "Chest, helped by triceps, shoulders"
+export function describeMuscles({ main, helpers }) {
+  const helped =
+    helpers.length > 0 ? `, helped by ${namesOf(helpers).join(', ').toLowerCase()}` : '';
+  return namesOf(main).join(', ') + helped;
+}
 export const muscleGroup = (key) => BY_KEY[key].group;
 
 // [names, main muscles, helpers]. A name matches when all of its words are in the

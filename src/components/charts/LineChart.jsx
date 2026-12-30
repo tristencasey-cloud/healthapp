@@ -9,7 +9,14 @@ const PAD = { top: 10, right: 8, bottom: 10 };
 // Values over time, spaced by date. Drag across to read them.
 // points: [{ date, value }], drawn as a line, or as dots when there's a trend line
 // marks: dates to ring, like PRs
-export default function LineChart({
+export default function LineChart(props) {
+  if ((props.trend || props.points).length < 2) {
+    return <p className="chart-empty">One entry so far. The graph starts with the next one.</p>;
+  }
+  return <Plot {...props} />;
+}
+
+function Plot({
   points,
   trend,
   marks = [],
@@ -98,12 +105,10 @@ export default function LineChart({
             {goal > 0 && (
               <line className="chart-goal" x1="0" x2={width} y1={y(goal)} y2={y(goal)} />
             )}
-            {line.length > 1 && (
-              <path
-                d={`${path}L${x(newest.date)},${y(low)}L${x(line[0].date)},${y(low)}Z`}
-                fill={`url(#${gradientId})`}
-              />
-            )}
+            <path
+              d={`${path}L${x(newest.date)},${y(low)}L${x(line[0].date)},${y(low)}Z`}
+              fill={`url(#${gradientId})`}
+            />
             {trend &&
               points.map((p) => (
                 <circle key={p.date} className="chart-dot" cx={x(p.date)} cy={y(p.value)} r="2" />

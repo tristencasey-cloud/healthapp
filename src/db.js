@@ -214,6 +214,14 @@ export async function saveBodyStat(stat) {
   return (await getDB()).put('bodyStats', stat);
 }
 
+// Sets the weight for a day and keeps that day's photo
+export async function saveWeight(date, weight) {
+  const tx = (await getDB()).transaction('bodyStats', 'readwrite');
+  const existing = await tx.store.get(date);
+  await tx.store.put({ ...existing, date, weight });
+  await tx.done;
+}
+
 export async function getBodyStatsRange(startDate, endDate) {
   const db = await getDB();
   const range = IDBKeyRange.bound(startDate, endDate);
